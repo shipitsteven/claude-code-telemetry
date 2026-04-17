@@ -79,7 +79,9 @@ python3 telemetry.py <command> [options]
 | `watch` | Start real-time file watcher daemon |
 | `query` | Interactive SQL prompt against the database |
 | `summary` | Print a dashboard of all metrics |
-| `tags` | List all session tags |
+| `tags` | List all session tags with time allocation summary |
+| `suggest-tags` | Preview auto-tag suggestions for untagged sessions (dry-run) |
+| `auto-tag` | Apply auto-tag suggestions to untagged sessions |
 
 ### Options
 
@@ -153,9 +155,32 @@ python3 tag.py get <session_id>
 # View tag timeline for a session
 python3 tag.py history <session_id>
 
-# List all tags
+# List all tags with time allocation summary
 python3 tag.py list
+
+# Preview auto-tag suggestions for untagged sessions
+python3 tag.py suggest
+
+# Apply auto-tags (optional min confidence 0.0-1.0)
+python3 tag.py auto-tag [min_confidence]
 ```
+
+### Auto-Tagging
+
+Sessions you forget to tag can be auto-tagged using heuristics:
+
+1. **Directory rules** (high confidence) — sessions in `~/.claude` or `claude-repos/tools` → `tools`
+2. **Category distribution** — uses the auto-classified `task_category` ratios from message content:
+   - Dominant debugging with low implementation → `bug`
+   - Dominant implementation → `feature`
+   - Dominant refactoring → `refactoring`
+   - Mixed/orchestration fallback → `chore`
+
+Auto-tagged sessions are labeled with `[auto]` prefix and backfilled to session start. Use `suggest` to preview before `auto-tag` to apply.
+
+### Auto-Close
+
+Tags left open (no `/tag end`) are automatically closed at query time using the session's last message timestamp. The `list` and `history` commands show these as `auto` status. No data is mutated — it's purely query-time via `COALESCE(st.ended_at, s.ended_at)`.
 
 ### Available Tags
 
@@ -203,8 +228,8 @@ To uninstall cleanly: `./uninstall.sh`
 
 On session start (if untagged):
 ```
---- No work tag set. Type: /tag <category> [description] ---
---- Categories: feature | bug | chore | refactoring | investigation | spec | doc ---
+--- No work tag set. Type: tag: <category> [description] ---
+--- Categories: feature | bug | chore | refactoring | investigation | spec | doc | tools | learn ---
 ```
 
 Then type `/tag feature auth rewrite` to tag. To switch mid-session, just `/tag` again.
@@ -433,7 +458,7 @@ Install:
 | `metrics.py` | Derived metric computation (prompt pairs, error loops, summaries, feature cycles) |
 | `git_correlator.py` | Maps git commits to Claude Code sessions |
 | `watcher.py` | Watchdog-based daemon for real-time ingestion |
-| `tag.py` | Session tag management CLI (with `--backfill` support) |
+| `tag.py` | Session tag management CLI (`--backfill`, `suggest`, `auto-tag`, auto-close) |
 | `config.py` | All configuration: paths, regex patterns, thresholds |
 | `schema.sql` | Full SQLite schema (12 tables + indexes) |
 | `queries.sql` | 10 pre-built analytical queries |

@@ -241,7 +241,7 @@ def interactive_query(db_path: Path = DB_PATH):
 
 def main():
     parser = argparse.ArgumentParser(description="Claude Code Telemetry Pipeline")
-    parser.add_argument("command", choices=["init", "ingest", "metrics", "git", "all", "watch", "query", "summary", "tags"],
+    parser.add_argument("command", choices=["init", "ingest", "metrics", "git", "all", "watch", "query", "summary", "tags", "suggest-tags", "auto-tag"],
                         help="Command to run")
     parser.add_argument("--db", type=str, default=str(DB_PATH), help="Database path")
     parser.add_argument("--historical", action="store_true", help="Include historical data")
@@ -281,6 +281,18 @@ def main():
         from tag import list_all
         conn = init_db(db_path)
         list_all(conn)
+        conn.close()
+
+    elif args.command == "suggest-tags":
+        from tag import suggest_tags
+        conn = init_db(db_path)
+        suggest_tags(conn)
+        conn.close()
+
+    elif args.command == "auto-tag":
+        from tag import auto_tag
+        conn = init_db(db_path)
+        auto_tag(conn, min_confidence=0.0)
         conn.close()
 
 
