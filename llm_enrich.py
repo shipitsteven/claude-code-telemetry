@@ -75,26 +75,28 @@ def _parse_json(text):
     return json.loads(m.group(0)) if m else None
 
 
-def enrich_session(conn, sid):
-    rows = conn.execute(
+def _fetch_prompts(conn, sid):
+    return conn.execute(
         f"SELECT uuid, content_text FROM messages "
         f"WHERE session_id = ? AND {REAL_PROMPT} "
         f"AND content_text NOT LIKE 'Base directory for this skill:%' "
         f"AND length(content_text) > 2 ORDER BY timestamp ASC",
         (sid,)
     ).fetchall()
-    if not rows:
-        return 0
 
+
+def _label_session(sid, rows):
+    """Pure Haiku call, no DB. Returns (sid, rows, parsed_data) or raises."""
     numbered = "\n".join(f"{i}. {(t or '')[:200]}" for i, (_, t) in enumerate(rows))
     prompt = PROMPT_TEMPLATE.format(cats=", ".join(TAXONOMY), prompts=numbered)
-    data = _parse_json(_call_haiku(prompt))
+    return sid, rows, _parse_json(_call_haiku(prompt))
+
+
+def _write_result(conn, sid, rows, data):
     if not data:
         return 0
-
     labels = data.get("labels", {})
-    applied = 0
-    cats_seen = {}
+    applied, cats_seen = 0, {}
     for i, (uuid, _) in enumerate(rows):
         cat = labels.get(str(i))
         if cat in TAXONOMY:
@@ -110,7 +112,9 @@ def enrich_session(conn, sid):
     return applied
 
 
-def run(db_path=DB_PATH, limit=None, only_missing=True):
+def run(db_path=DB_PATH, limit=None, only_missing=True, workers=12):
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     conn = sqlite3.connect(db_path)
     _ensure_schema(conn)
     q = ("SELECT s.session_id FROM sessions s "
@@ -122,16 +126,26 @@ def run(db_path=DB_PATH, limit=None, only_missing=True):
         q += f" LIMIT {int(limit)}"
     sids = [r[0] for r in conn.execute(q)]
 
+    # Fetch all prompt sets up front (single-threaded reads), skip empty sessions.
+    work = [(sid, _fetch_prompts(conn, sid)) for sid in sids]
+    work = [(sid, rows) for sid, rows in work if rows]
+
     total = ok = fail = 0
-    for sid in sids:
-        try:
-            n = enrich_session(conn, sid)
-            total += n
-            ok += 1
-            print(f"  [{ok}/{len(sids)}] {sid[:8]} — {n} prompts labeled")
-        except Exception as ex:
-            fail += 1
-            print(f"  ! {sid[:8]} failed: {str(ex)[:80]}")
+    done = 0
+    # Haiku calls run concurrently; DB writes happen here on the main thread.
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(_label_session, sid, rows): sid for sid, rows in work}
+        for fut in as_completed(futures):
+            done += 1
+            try:
+                sid, rows, data = fut.result()
+                n = _write_result(conn, sid, rows, data)
+                total += n
+                ok += 1
+                print(f"  [{done}/{len(work)}] {sid[:8]} — {n} labeled", flush=True)
+            except Exception as ex:
+                fail += 1
+                print(f"  ! {futures[fut][:8]} failed: {str(ex)[:80]}", flush=True)
     conn.close()
     print(f"Enriched {ok} sessions ({fail} failed), {total} prompts labeled.")
     return ok, fail, total
