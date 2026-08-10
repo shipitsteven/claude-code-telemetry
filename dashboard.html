@@ -66,6 +66,9 @@
   .tick { fill: var(--text-muted); font-size: 11px; }
   .bar-label { fill: var(--text-secondary); font-size: 12px; }
   .bar-val { fill: var(--text-primary); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .bar-label.big { font-size: 15px; fill: var(--text-primary); }
+  .bar-val.big { font-size: 15px; }
+  .hero-card { padding: 24px 26px; }
   .tt {
     position: fixed; pointer-events: none; z-index: 10; opacity: 0;
     background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
@@ -137,13 +140,20 @@
     <div id="chartErr"></div>
   </div>
 
+  <!-- ============ WHAT YOU WORK ON (hero) ============ -->
+  <div class="section-h">What you work on</div>
+  <div class="card hero-card">
+    <h2 style="font-size:18px">Task categories</h2>
+    <p class="cardsub">What each of your 8,510 prompts was actually doing. LLM-classified with full session context (Haiku); 3 unclassified.</p>
+    <div id="chartCat"></div>
+  </div>
+
   <!-- ============ BREAKDOWNS ============ -->
   <div class="section-h">Breakdowns</div>
   <div class="grid2">
     <div class="card"><h2>Output tokens by model</h2><p class="cardsub">Where generation went (whole window).</p><div id="chartModel"></div></div>
-    <div class="card"><h2>Task categories</h2><p class="cardsub">LLM-classified with full session context (Haiku), 8,510 prompts. 3 unclassified.</p><div id="chartCat"></div></div>
+    <div class="card"><h2>Top tools</h2><p class="cardsub">Tool calls across all sessions and subagents.</p><div id="chartTools"></div></div>
   </div>
-  <div class="card"><h2>Top tools</h2><p class="cardsub">Tool calls across all sessions and subagents.</p><div id="chartTools"></div></div>
   <div class="grid2">
     <div class="card"><h2>Top projects</h2><p class="cardsub">Sessions per working directory.</p><div id="chartProj"></div></div>
     <div class="card"><h2>Entry point</h2><p class="cardsub">How the session started.</p><div id="chartEntry"></div></div>
@@ -200,15 +210,16 @@ function tile(host, val, lbl, note){
 
 // ---- horizontal bars ----
 function hbar(hostId, rows, opts){
-  const rowH=28, gap=8, padL=opts.labelW||150, padR=64, padT=4;
+  const rowH=opts.rowH||28, gap=opts.gap||8, padL=opts.labelW||150, padR=64, padT=4;
+  const lblCls=opts.big?"bar-label big":"bar-label", valCls=opts.big?"bar-val big":"bar-val";
   const W=1040, iw=W-padL-padR, H=padT+rows.length*(rowH+gap);
   const svg=el("svg",{viewBox:`0 0 ${W} ${H}`,role:"img"},document.getElementById(hostId));
   const maxV=Math.max(...rows.map(opts.value));
   rows.forEach((d,i)=>{
     const y=padT+i*(rowH+gap), w=Math.max(2, iw*opts.value(d)/maxV);
-    el("text",{x:padL-10,y:y+rowH/2+4,"text-anchor":"end",class:"bar-label"},svg).textContent=opts.label(d);
+    el("text",{x:padL-10,y:y+rowH/2+5,"text-anchor":"end",class:lblCls},svg).textContent=opts.label(d);
     el("rect",{x:padL,y:y,width:w,height:rowH,rx:4,fill:opts.colorFor(d,i)},svg);
-    el("text",{x:padL+w+8,y:y+rowH/2+4,class:"bar-val"},svg).textContent=opts.valFmt(opts.value(d));
+    el("text",{x:padL+w+8,y:y+rowH/2+5,class:valCls},svg).textContent=opts.valFmt(opts.value(d));
     const hit=el("rect",{x:padL,y:y,width:iw,height:rowH,fill:"transparent"},svg);
     hit.addEventListener("mousemove",e=>showTT(e,opts.tip(d))); hit.addEventListener("mouseleave",hideTT);
   });
@@ -348,8 +359,8 @@ document.getElementById("calloutTime").innerHTML =
     colorFor:(d,i)=>`var(${slots[i]})`,
     tip:d=>`<b>${shortModel(d.model)}</b><br><span class="muted">${fmt(d.output_tokens)} output tokens</span><br><span class="muted">${fmt(d.msgs)} assistant messages</span>`});
 })();
-hbar("chartCat",DATA.categories,{labelW:130,label:d=>d.cat.replace(/_/g," "),value:d=>d.n,valFmt:fmt,colorFor:()=>"var(--s1)",
-  tip:d=>`<b>${d.cat.replace(/_/g," ")}</b><br><span class="muted">${d.n.toLocaleString()} messages</span>`});
+hbar("chartCat",DATA.categories,{labelW:170,rowH:40,gap:12,big:true,label:d=>d.cat.replace(/_/g," "),value:d=>d.n,valFmt:v=>v.toLocaleString(),colorFor:()=>"var(--s1)",
+  tip:d=>{const total=DATA.categories.reduce((s,c)=>s+c.n,0);return `<b>${d.cat.replace(/_/g," ")}</b><br><span class="muted">${d.n.toLocaleString()} prompts · ${(100*d.n/total).toFixed(1)}%</span>`;}});
 hbar("chartTools",DATA.tools,{labelW:190,label:d=>d.tool_name,value:d=>d.n,valFmt:fmt,colorFor:()=>"var(--s1)",
   tip:d=>`<b>${d.tool_name}</b><br><span class="muted">${d.n.toLocaleString()} calls</span>`});
 hbar("chartProj",DATA.projects,{labelW:210,label:d=>d.p,value:d=>d.sessions,valFmt:v=>String(v),colorFor:()=>"var(--s1)",
@@ -359,7 +370,7 @@ hbar("chartEntry",DATA.entry,{labelW:150,label:d=>d.e,value:d=>d.n,valFmt:v=>Str
 
 document.getElementById("foot").innerHTML =
   "Source: <b>~/.claude/telemetry.db</b>, your local ingest of ~/.claude/projects logs (refreshed 2026-08-10). " +
-  "All times PDT (UTC−7); the Apr–Aug window is entirely in daylight time. Task categories are regex-classified from prompt text — directional, not audited. " +
+  "All times PDT (UTC−7); the Apr–Aug window is entirely in daylight time. Task categories are LLM-classified (Haiku) over each prompt with full session context. " +
   "Cache-read counts context reused across turns, not new generation. Median session and away-time buckets include idle gaps.";
 
 // theme toggle
