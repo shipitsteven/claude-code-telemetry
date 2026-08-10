@@ -19,9 +19,14 @@ def compute_prompt_pairs(conn: sqlite3.Connection):
     sessions = conn.execute("SELECT session_id FROM sessions").fetchall()
 
     for (session_id,) in sessions:
+        # A tool_result is a type='user' message but not a typed prompt. Seeding a
+        # pair from it inflated prompt counts ~10x and made timing measure tool-loop
+        # latency instead of real turns. Sidechain rows are subagent context.
         messages = conn.execute(
             "SELECT uuid, type, timestamp, task_category, content_text "
             "FROM messages WHERE session_id = ? AND type IN ('user', 'assistant') "
+            "AND is_sidechain = 0 "
+            "AND NOT (type = 'user' AND content_raw LIKE '%\"type\": \"tool_result\"%') "
             "ORDER BY timestamp ASC",
             (session_id,)
         ).fetchall()

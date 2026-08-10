@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Code Telemetry</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #f9f9f7; color: #0b0b0b; -webkit-font-smoothing: antialiased;
+  }
+  .viz-root {
+    --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+    --text-muted: #898781; --grid: #e1e0d9; --baseline: #c3c2b7;
+    --border: rgba(11,11,11,0.10); --good: #006300;
+    --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
+    --s5: #e87ba4; --s6: #008300; --s7: #4a3aa7; --s8: #e34948;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) body { background: #0d0d0d; color: #fff; }
+    :root:where(:not([data-theme="light"])) .viz-root {
+      --surface-1: #1a1a19; --text-primary: #fff; --text-secondary: #c3c2b7;
+      --text-muted: #898781; --grid: #2c2c2a; --baseline: #383835;
+      --border: rgba(255,255,255,0.10); --good: #0ca30c;
+      --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+      --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
+    }
+  }
+  :root[data-theme="dark"] body { background: #0d0d0d; color: #fff; }
+  :root[data-theme="dark"] .viz-root {
+    --surface-1: #1a1a19; --text-primary: #fff; --text-secondary: #c3c2b7;
+    --text-muted: #898781; --grid: #2c2c2a; --baseline: #383835;
+    --border: rgba(255,255,255,0.10); --good: #0ca30c;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+    --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 32px 24px 64px; }
+  header.page { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  h1 { font-size: 22px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+  .sub { color: var(--text-secondary); font-size: 13px; margin: 2px 0 24px; }
+  .theme-toggle {
+    font: inherit; font-size: 12px; color: var(--text-secondary);
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 12px; cursor: pointer;
+  }
+  .theme-toggle:hover { border-color: var(--baseline); }
+  .section-h {
+    font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--text-muted); margin: 36px 0 12px; padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+  .tile .val { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.1; }
+  .tile .lbl { font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
+  .tile .note { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+  .card .cardsub { font-size: 12px; color: var(--text-secondary); margin: 0 0 16px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+  svg { display: block; width: 100%; overflow: visible; }
+  .tick { fill: var(--text-muted); font-size: 11px; }
+  .bar-label { fill: var(--text-secondary); font-size: 12px; }
+  .bar-val { fill: var(--text-primary); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tt {
+    position: fixed; pointer-events: none; z-index: 10; opacity: 0;
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; font-size: 12px; color: var(--text-primary);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.18); transition: opacity .08s; white-space: nowrap;
+  }
+  .tt b { font-weight: 650; } .tt .muted { color: var(--text-secondary); }
+  .footnote { font-size: 11px; color: var(--text-muted); margin-top: 20px; line-height: 1.6; }
+  .callout {
+    background: var(--surface-1); border: 1px solid var(--border); border-left: 3px solid var(--s4);
+    border-radius: 8px; padding: 12px 16px; font-size: 12.5px; color: var(--text-secondary);
+    line-height: 1.55; margin-bottom: 16px;
+  }
+</style>
+</head>
+<body>
+<div class="viz-root wrap">
+  <header class="page">
+    <h1>Claude Code Telemetry</h1>
+    <button class="theme-toggle" id="themeBtn">Toggle theme</button>
+  </header>
+  <p class="sub" id="range"></p>
+
+  <!-- ============ OVERVIEW ============ -->
+  <div class="section-h">Overview</div>
+  <div class="tiles" id="tilesOverview"></div>
+
+  <!-- ============ WHEN YOU WORK ============ -->
+  <div class="section-h">When you work</div>
+  <div class="card">
+    <h2>Activity by hour of day <span style="font-weight:400;color:var(--text-muted)">(PDT)</span></h2>
+    <p class="cardsub">Messages by clock hour, all sessions. Local time (PDT, UTC−7). Peaks midday, tails into late night.</p>
+    <div id="chartHour"></div>
+  </div>
+  <div class="card">
+    <h2>Activity by day of week</h2>
+    <p class="cardsub">Total messages per weekday across the whole window.</p>
+    <div id="chartDow"></div>
+  </div>
+
+  <!-- ============ VOLUME OVER TIME ============ -->
+  <div class="section-h">Volume over time</div>
+  <div class="card">
+    <h2>Daily output tokens</h2>
+    <p class="cardsub">Tokens generated per active day. Days with no session are omitted.</p>
+    <div id="chartDaily"></div>
+  </div>
+  <div class="grid3">
+    <div class="card"><h2 style="font-size:13px">Sessions / month</h2><div id="chartMoSess"></div></div>
+    <div class="card"><h2 style="font-size:13px">Prompts / month</h2><div id="chartMoPrompt"></div></div>
+    <div class="card"><h2 style="font-size:13px">Output tokens / month</h2><div id="chartMoTok"></div></div>
+  </div>
+
+  <!-- ============ TIMING & LATENCY ============ -->
+  <div class="section-h">Timing &amp; latency</div>
+  <div class="tiles" id="tilesTiming"></div>
+  <div class="grid3" style="margin-top:16px">
+    <div class="card"><h2 style="font-size:13px">Response time</h2><p class="cardsub">AI turn duration</p><div id="chartResp"></div></div>
+    <div class="card"><h2 style="font-size:13px">Time before each prompt</h2><p class="cardsub">Your read/think gap</p><div id="chartForm"></div></div>
+    <div class="card"><h2 style="font-size:13px">Session length</h2><p class="cardsub">Start to last message</p><div id="chartDur"></div></div>
+  </div>
+  <div class="callout" id="calloutTime"></div>
+
+  <!-- ============ ERROR LOOPS ============ -->
+  <div class="section-h">Error loops over time</div>
+  <div class="card">
+    <h2>Debugging back-and-forth by month</h2>
+    <p class="cardsub">Prompt-level error/fix cycles, with resolution rate. Counts real debugging conversations, not tool-output noise.</p>
+    <div id="chartErr"></div>
+  </div>
+
+  <!-- ============ BREAKDOWNS ============ -->
+  <div class="section-h">Breakdowns</div>
+  <div class="grid2">
+    <div class="card"><h2>Output tokens by model</h2><p class="cardsub">Where generation went (whole window).</p><div id="chartModel"></div></div>
+    <div class="card"><h2>Task categories</h2><p class="cardsub">Classified from tools that ran + prompt text (LLM-refined where enriched).</p><div id="chartCat"></div></div>
+  </div>
+  <div class="card"><h2>Top tools</h2><p class="cardsub">Tool calls across all sessions and subagents.</p><div id="chartTools"></div></div>
+  <div class="grid2">
+    <div class="card"><h2>Top projects</h2><p class="cardsub">Sessions per working directory.</p><div id="chartProj"></div></div>
+    <div class="card"><h2>Entry point</h2><p class="cardsub">How the session started.</p><div id="chartEntry"></div></div>
+  </div>
+
+  <p class="footnote" id="foot"></p>
+</div>
+
+<div class="tt" id="tt"></div>
+
+<script>
+const DATA = {
+  totals: {sessions:497, real_prompts:8510, output_tokens:105390550, cache_read:19170182626, tool_calls:74320, earliest:"2026-04-03", latest:"2026-08-10", active_days:84},
+  errors: {total:144, resolved:96},
+  timing: {avg_resp:16.7, pairs:6998, under10s_pct:67, med_session_min:15},
+  daily: [{"day":"2026-05-12","sessions":2,"prompts":26,"output_tokens":96495},{"day":"2026-05-13","sessions":2,"prompts":9,"output_tokens":15859},{"day":"2026-05-15","sessions":2,"prompts":5,"output_tokens":39691},{"day":"2026-05-18","sessions":3,"prompts":12,"output_tokens":38418},{"day":"2026-05-19","sessions":1,"prompts":17,"output_tokens":100684},{"day":"2026-05-20","sessions":3,"prompts":39,"output_tokens":250428},{"day":"2026-05-21","sessions":1,"prompts":1,"output_tokens":4101},{"day":"2026-05-27","sessions":2,"prompts":59,"output_tokens":450172},{"day":"2026-05-28","sessions":2,"prompts":99,"output_tokens":368169},{"day":"2026-05-29","sessions":2,"prompts":21,"output_tokens":122800},{"day":"2026-06-01","sessions":5,"prompts":47,"output_tokens":180521},{"day":"2026-06-02","sessions":1,"prompts":9,"output_tokens":21711},{"day":"2026-06-03","sessions":1,"prompts":14,"output_tokens":30878},{"day":"2026-06-04","sessions":1,"prompts":31,"output_tokens":140786},{"day":"2026-06-08","sessions":2,"prompts":72,"output_tokens":541022},{"day":"2026-06-09","sessions":2,"prompts":28,"output_tokens":184226},{"day":"2026-06-10","sessions":11,"prompts":112,"output_tokens":1840442},{"day":"2026-06-11","sessions":7,"prompts":98,"output_tokens":2420827},{"day":"2026-06-12","sessions":1,"prompts":16,"output_tokens":381265},{"day":"2026-06-22","sessions":2,"prompts":33,"output_tokens":1476758},{"day":"2026-06-23","sessions":5,"prompts":49,"output_tokens":907743},{"day":"2026-06-24","sessions":4,"prompts":41,"output_tokens":1524649},{"day":"2026-06-25","sessions":3,"prompts":41,"output_tokens":1720801},{"day":"2026-06-26","sessions":1,"prompts":8,"output_tokens":243730},{"day":"2026-06-29","sessions":4,"prompts":74,"output_tokens":1453882},{"day":"2026-06-30","sessions":1,"prompts":3,"output_tokens":20966},{"day":"2026-07-01","sessions":5,"prompts":86,"output_tokens":2262747},{"day":"2026-07-02","sessions":8,"prompts":55,"output_tokens":1476525},{"day":"2026-07-10","sessions":1,"prompts":29,"output_tokens":1678380},{"day":"2026-07-15","sessions":13,"prompts":118,"output_tokens":3434047},{"day":"2026-07-16","sessions":9,"prompts":24,"output_tokens":561627},{"day":"2026-07-17","sessions":10,"prompts":188,"output_tokens":2670209},{"day":"2026-07-18","sessions":10,"prompts":199,"output_tokens":3091903},{"day":"2026-07-19","sessions":2,"prompts":34,"output_tokens":813854},{"day":"2026-07-20","sessions":15,"prompts":227,"output_tokens":4469231},{"day":"2026-07-21","sessions":14,"prompts":218,"output_tokens":3996514},{"day":"2026-07-22","sessions":12,"prompts":148,"output_tokens":3007241},{"day":"2026-07-23","sessions":21,"prompts":247,"output_tokens":8098397},{"day":"2026-07-24","sessions":17,"prompts":146,"output_tokens":2914472},{"day":"2026-07-25","sessions":9,"prompts":116,"output_tokens":2601598},{"day":"2026-07-26","sessions":2,"prompts":32,"output_tokens":1184514},{"day":"2026-07-27","sessions":13,"prompts":153,"output_tokens":3524948},{"day":"2026-07-28","sessions":19,"prompts":207,"output_tokens":4801568},{"day":"2026-07-29","sessions":14,"prompts":150,"output_tokens":3184734},{"day":"2026-07-30","sessions":16,"prompts":189,"output_tokens":4661973},{"day":"2026-07-31","sessions":7,"prompts":72,"output_tokens":2262661},{"day":"2026-08-02","sessions":2,"prompts":47,"output_tokens":1752145},{"day":"2026-08-03","sessions":11,"prompts":192,"output_tokens":4897374},{"day":"2026-08-04","sessions":11,"prompts":180,"output_tokens":2729564},{"day":"2026-08-05","sessions":20,"prompts":203,"output_tokens":3406716},{"day":"2026-08-06","sessions":13,"prompts":234,"output_tokens":2581637},{"day":"2026-08-07","sessions":12,"prompts":260,"output_tokens":3030691},{"day":"2026-08-10","sessions":8,"prompts":105,"output_tokens":1678082}],
+  monthly: [{"month":"2026-04","sessions":175,"prompts":3499,"output_tokens":9544162},{"month":"2026-05","sessions":30,"prompts":476,"output_tokens":1982829},{"month":"2026-06","sessions":38,"prompts":676,"output_tokens":13090207},{"month":"2026-07","sessions":173,"prompts":2638,"output_tokens":60697143},{"month":"2026-08","sessions":64,"prompts":1221,"output_tokens":20076209}],
+  hourly: [{"hour":0,"msgs":11977},{"hour":1,"msgs":5478},{"hour":2,"msgs":2436},{"hour":3,"msgs":1178},{"hour":4,"msgs":0},{"hour":5,"msgs":0},{"hour":6,"msgs":0},{"hour":7,"msgs":919},{"hour":8,"msgs":2258},{"hour":9,"msgs":4608},{"hour":10,"msgs":13656},{"hour":11,"msgs":20346},{"hour":12,"msgs":29961},{"hour":13,"msgs":31010},{"hour":14,"msgs":20957},{"hour":15,"msgs":19330},{"hour":16,"msgs":16107},{"hour":17,"msgs":11454},{"hour":18,"msgs":4834},{"hour":19,"msgs":6736},{"hour":20,"msgs":3760},{"hour":21,"msgs":4153},{"hour":22,"msgs":6375},{"hour":23,"msgs":11564}],
+  dow: [{"d":"Sun","msgs":10412},{"d":"Mon","msgs":40857},{"d":"Tue","msgs":28033},{"d":"Wed","msgs":48524},{"d":"Thu","msgs":45683},{"d":"Fri","msgs":44531},{"d":"Sat","msgs":11057}],
+  respBuckets: [{"b":"<10s","n":4665},{"b":"10-30s","n":1582},{"b":"30-60s","n":476},{"b":"1-3m","n":241},{"b":"3-10m","n":29},{"b":"10m+","n":5}],
+  formBuckets: [{"b":"<30s","n":1166},{"b":"30s-2m","n":1814},{"b":"2-10m","n":2468},{"b":"10-60m","n":838},{"b":"1h+","n":254}],
+  durBuckets: [{"b":"0-5m","n":101},{"b":"5-15m","n":72},{"b":"15-30m","n":35},{"b":"30-60m","n":34},{"b":"1-3h","n":72},{"b":"3-8h","n":33},{"b":"8h+","n":64}],
+  errMonthly: [{"month":"2026-04","hours":0.8,"loops":40,"resolved":26,"avg_exch":2.3},{"month":"2026-05","hours":0.2,"loops":9,"resolved":5,"avg_exch":2.4},{"month":"2026-06","hours":0.2,"loops":15,"resolved":8,"avg_exch":2.5},{"month":"2026-07","hours":0.8,"loops":57,"resolved":39,"avg_exch":2.2},{"month":"2026-08","hours":0.5,"loops":23,"resolved":18,"avg_exch":2.4}],
+  models: [{"model":"claude-opus-4-6","msgs":40768,"output_tokens":11455671},{"model":"claude-opus-4-8","msgs":36905,"output_tokens":48007320},{"model":"claude-opus-5","msgs":23988,"output_tokens":22567901},{"model":"claude-haiku-4-5-20251001","msgs":14355,"output_tokens":1887523},{"model":"claude-sonnet-5","msgs":12139,"output_tokens":12340756},{"model":"claude-fable-5","msgs":5553,"output_tokens":8303478},{"model":"claude-sonnet-4-5-20250929","msgs":2767,"output_tokens":486222},{"model":"claude-opus-4-7","msgs":477,"output_tokens":297660},{"model":"claude-sonnet-4-6","msgs":71,"output_tokens":44019}],
+  categories: [{"cat":"implementation","n":1973},{"cat":"orchestration","n":1559},{"cat":"version_control","n":859},{"cat":"debugging","n":729},{"cat":"code_review","n":679},{"cat":"infra_ops","n":602},{"cat":"investigation","n":596},{"cat":"testing","n":474},{"cat":"research_docs","n":442},{"cat":"spec_generation","n":328},{"cat":"refactoring","n":169},{"cat":"unclassified","n":96}],
+  tools: [{"tool_name":"Bash","n":27384},{"tool_name":"Read","n":11782},{"tool_name":"Edit","n":7954},{"tool_name":"ReadInternalWebsites","n":4651},{"tool_name":"InternalCodeSearch","n":3492},{"tool_name":"WebFetch","n":2152},{"tool_name":"ToolSearch","n":2065},{"tool_name":"Write","n":1973},{"tool_name":"TaskUpdate","n":1849},{"tool_name":"Grep","n":1678},{"tool_name":"Agent","n":1252},{"tool_name":"di_set_security_property","n":1203}],
+  projects: [{"p":"/Services","sessions":170,"out":61569584},{"p":"GeoScout/Peru/…/GeoScoutiOSApp","sessions":74,"out":4300273},{"p":"~/ (home)","sessions":50,"out":7101950},{"p":"/Services/oncall","sessions":44,"out":1589326},{"p":"ios/GeoScoutiOS/src","sessions":26,"out":8677134},{"p":"GeoScout/Peru/src","sessions":25,"out":12713632},{"p":"(unknown)","sessions":20,"out":0},{"p":"GeoScoutAndroidApp","sessions":14,"out":1281793},{"p":"iOS","sessions":11,"out":2636301},{"p":"iOS/ParkSpot","sessions":10,"out":1591369}],
+  entry: [{"e":"cli","n":373},{"e":"(none)","n":108},{"e":"claude-desktop-3p","n":11},{"e":"sdk-ts","n":3},{"e":"sdk-cli","n":2}]
+};
+
+const SVGNS = "http://www.w3.org/2000/svg";
+const tt = document.getElementById("tt");
+function el(tag, a, p) { const n = document.createElementNS(SVGNS, tag); for (const k in a) n.setAttribute(k, a[k]); if (p) p.appendChild(n); return n; }
+function fmt(n) {
+  if (n >= 1e9) return (n/1e9).toFixed(n>=1e10?0:1)+"B";
+  if (n >= 1e6) return (n/1e6).toFixed(n>=1e7?0:1)+"M";
+  if (n >= 1e3) return (n/1e3).toFixed(n>=1e4?0:1)+"k";
+  return String(Math.round(n));
+}
+function shortModel(m){ return m.replace(/^claude-/,"").replace(/-\d{8}$/,""); }
+function showTT(evt, html){
+  tt.innerHTML = html; tt.style.opacity = 1;
+  const pad=14; let x=evt.clientX+pad, y=evt.clientY+pad; const r=tt.getBoundingClientRect();
+  if (x+r.width>innerWidth) x=evt.clientX-r.width-pad;
+  if (y+r.height>innerHeight) y=evt.clientY-r.height-pad;
+  tt.style.left=x+"px"; tt.style.top=y+"px";
+}
+function hideTT(){ tt.style.opacity=0; }
+function tile(host, val, lbl, note){
+  const d=document.createElement("div"); d.className="tile";
+  d.innerHTML=`<div class="val">${val}</div><div class="lbl">${lbl}</div>`+(note?`<div class="note">${note}</div>`:"");
+  document.getElementById(host).appendChild(d);
+}
+
+// ---- horizontal bars ----
+function hbar(hostId, rows, opts){
+  const rowH=28, gap=8, padL=opts.labelW||150, padR=64, padT=4;
+  const W=1040, iw=W-padL-padR, H=padT+rows.length*(rowH+gap);
+  const svg=el("svg",{viewBox:`0 0 ${W} ${H}`,role:"img"},document.getElementById(hostId));
+  const maxV=Math.max(...rows.map(opts.value));
+  rows.forEach((d,i)=>{
+    const y=padT+i*(rowH+gap), w=Math.max(2, iw*opts.value(d)/maxV);
+    el("text",{x:padL-10,y:y+rowH/2+4,"text-anchor":"end",class:"bar-label"},svg).textContent=opts.label(d);
+    el("rect",{x:padL,y:y,width:w,height:rowH,rx:4,fill:opts.colorFor(d,i)},svg);
+    el("text",{x:padL+w+8,y:y+rowH/2+4,class:"bar-val"},svg).textContent=opts.valFmt(opts.value(d));
+    const hit=el("rect",{x:padL,y:y,width:iw,height:rowH,fill:"transparent"},svg);
+    hit.addEventListener("mousemove",e=>showTT(e,opts.tip(d))); hit.addEventListener("mouseleave",hideTT);
+  });
+}
+
+// ---- vertical bars (for hour, dow, buckets, monthly small-multiples) ----
+function vbar(hostId, rows, opts){
+  const W=opts.w||1040, H=opts.h||220, m={t:14,r:8,b:38,l:opts.padL!=null?opts.padL:44};
+  const iw=W-m.l-m.r, ih=H-m.t-m.b;
+  const svg=el("svg",{viewBox:`0 0 ${W} ${H}`,role:"img"},document.getElementById(hostId));
+  const maxV=Math.max(...rows.map(opts.value),1);
+  const n=rows.length, step=iw/n, bw=Math.min(opts.maxBar||40, step*0.66);
+  const ticks=opts.yTicks||3;
+  for(let i=0;i<=ticks;i++){
+    const v=maxV*i/ticks, y=m.t+ih-ih*v/maxV;
+    el("line",{x1:m.l,y1:y,x2:m.l+iw,y2:y,stroke:"var(--grid)","stroke-width":1},svg);
+    el("text",{x:m.l-6,y:y+4,"text-anchor":"end",class:"tick"},svg).textContent=opts.yFmt?opts.yFmt(v):fmt(v);
+  }
+  rows.forEach((d,i)=>{
+    const cx=m.l+step*i+step/2, val=opts.value(d);
+    const bh=ih*val/maxV, y=m.t+ih-bh, x=cx-bw/2;
+    if(val>0) el("rect",{x:x,y:y,width:bw,height:Math.max(bh,val>0?2:0),rx:4,fill:opts.colorFor?opts.colorFor(d,i):"var(--s1)"},svg);
+    if(opts.showX===undefined||opts.showX)
+      el("text",{x:cx,y:H-22,"text-anchor":"middle",class:"tick"},svg).textContent=opts.xLabel(d,i);
+    const hit=el("rect",{x:cx-step/2,y:m.t,width:step,height:ih,fill:"transparent"},svg);
+    hit.style.cursor="pointer";
+    hit.addEventListener("mousemove",e=>showTT(e,opts.tip(d))); hit.addEventListener("mouseleave",hideTT);
+  });
+}
+
+// ============ OVERVIEW ============
+(function(){
+  const t=DATA.totals;
+  tile("tilesOverview", t.sessions, "Sessions");
+  tile("tilesOverview", fmt(t.real_prompts), "Prompts you sent", "excl. tool results & subagents");
+  tile("tilesOverview", fmt(t.output_tokens), "Output tokens", "generated");
+  tile("tilesOverview", fmt(t.cache_read), "Cache-read tokens", "context reused");
+  tile("tilesOverview", fmt(t.tool_calls), "Tool calls");
+  tile("tilesOverview", t.active_days, "Active days", `${t.earliest} → ${t.latest}`);
+  document.getElementById("range").textContent = `${t.earliest} → ${t.latest} · ${t.active_days} active days · DB: ~/.claude/telemetry.db`;
+})();
+
+// ============ HOUR ============
+vbar("chartHour", DATA.hourly, {
+  h:240, maxBar:30,
+  value:d=>d.msgs,
+  xLabel:(d)=> d.hour%3===0? String(d.hour).padStart(2,"0") : "",
+  colorFor:()=>"var(--s1)",
+  tip:d=>`<b>${String(d.hour).padStart(2,"0")}:00 PDT</b><br><span class="muted">${d.msgs.toLocaleString()} messages</span>`
+});
+
+// ============ DOW ============
+vbar("chartDow", DATA.dow, {
+  h:220, maxBar:70,
+  value:d=>d.msgs, xLabel:d=>d.d, colorFor:()=>"var(--s1)",
+  tip:d=>`<b>${d.d}</b><br><span class="muted">${d.msgs.toLocaleString()} messages</span>`
+});
+
+// ============ DAILY (area+line) ============
+(function(){
+  const data=DATA.daily, W=1040,H=300,m={t:16,r:16,b:34,l:48};
+  const iw=W-m.l-m.r, ih=H-m.t-m.b;
+  const svg=el("svg",{viewBox:`0 0 ${W} ${H}`,role:"img"},document.getElementById("chartDaily"));
+  const maxV=Math.max(...data.map(d=>d.output_tokens)), n=data.length;
+  const px=i=>m.l+(n===1?iw/2:iw*i/(n-1)), py=v=>m.t+ih-ih*v/maxV;
+  for(let i=0;i<=4;i++){ const v=maxV*i/4,y=py(v);
+    el("line",{x1:m.l,y1:y,x2:m.l+iw,y2:y,stroke:"var(--grid)","stroke-width":1},svg);
+    el("text",{x:m.l-8,y:y+4,"text-anchor":"end",class:"tick"},svg).textContent=fmt(v); }
+  let lastMonth="";
+  data.forEach((d,i)=>{ const mo=d.day.slice(0,7); if(mo!==lastMonth){ lastMonth=mo;
+    el("text",{x:px(i),y:H-10,"text-anchor":"middle",class:"tick"},svg).textContent=new Date(d.day+"T00:00").toLocaleDateString("en",{month:"short"}); }});
+  let dLine=""; data.forEach((d,i)=>{ dLine+=(i?"L":"M")+px(i)+","+py(d.output_tokens); });
+  el("path",{d:dLine+`L${px(n-1)},${py(0)}L${px(0)},${py(0)}Z`,fill:"var(--s1)","fill-opacity":0.12},svg);
+  el("path",{d:dLine,fill:"none",stroke:"var(--s1)","stroke-width":2,"stroke-linejoin":"round"},svg);
+  data.forEach((d,i)=>{ const x=px(i),y=py(d.output_tokens);
+    el("circle",{cx:x,cy:y,r:2.5,fill:"var(--s1)"},svg);
+    const hit=el("rect",{x:x-6,y:m.t,width:12,height:ih,fill:"transparent"},svg); hit.style.cursor="crosshair";
+    const dot=el("circle",{cx:x,cy:y,r:4,fill:"var(--s1)",stroke:"var(--surface-1)","stroke-width":2,opacity:0},svg);
+    hit.addEventListener("mousemove",e=>{dot.setAttribute("opacity",1);
+      showTT(e,`<b>${d.day}</b><br><span class="muted">${fmt(d.output_tokens)} output tokens</span><br><span class="muted">${d.sessions} sessions · ${d.prompts} prompts</span>`);});
+    hit.addEventListener("mouseleave",()=>{dot.setAttribute("opacity",0);hideTT();});
+  });
+})();
+
+// ============ MONTHLY SMALL MULTIPLES ============
+const moLabel=d=>new Date(d.month+"-01T00:00").toLocaleDateString("en",{month:"short"});
+vbar("chartMoSess", DATA.monthly, {w:320,h:180,padL:36,maxBar:34,value:d=>d.sessions,xLabel:moLabel,colorFor:()=>"var(--s1)",
+  tip:d=>`<b>${d.month}</b><br><span class="muted">${d.sessions} sessions</span>`});
+vbar("chartMoPrompt", DATA.monthly, {w:320,h:180,padL:36,maxBar:34,value:d=>d.prompts,xLabel:moLabel,colorFor:()=>"var(--s1)",
+  tip:d=>`<b>${d.month}</b><br><span class="muted">${d.prompts.toLocaleString()} prompts</span>`});
+vbar("chartMoTok", DATA.monthly, {w:320,h:180,padL:36,maxBar:34,value:d=>d.output_tokens,xLabel:moLabel,colorFor:()=>"var(--s1)",
+  tip:d=>`<b>${d.month}</b><br><span class="muted">${fmt(d.output_tokens)} output tokens</span>`});
+
+// ============ TIMING TILES + BUCKETS ============
+(function(){
+  const tm=DATA.timing;
+  tile("tilesTiming", tm.avg_resp+"s", "Avg response time", "AI turn duration");
+  tile("tilesTiming", tm.under10s_pct+"%", "Responses under 10s", `of ${fmt(tm.pairs)} turns`);
+  tile("tilesTiming", "~"+tm.med_session_min+"m", "Median session", "start → last message");
+  tile("tilesTiming", Math.round(100*DATA.errors.resolved/DATA.errors.total)+"%", "Error loops resolved", `${DATA.errors.resolved} / ${DATA.errors.total}`);
+})();
+const bucketOpts=(rows,noteFmt)=>({w:320,h:200,padL:36,maxBar:36,value:d=>d.n,xLabel:d=>d.b,colorFor:()=>"var(--s1)",
+  tip:d=>`<b>${d.b}</b><br><span class="muted">${d.n.toLocaleString()} ${noteFmt}</span>`});
+vbar("chartResp", DATA.respBuckets, bucketOpts(DATA.respBuckets,"turns"));
+vbar("chartForm", DATA.formBuckets, bucketOpts(DATA.formBuckets,"prompts"));
+vbar("chartDur", DATA.durBuckets, bucketOpts(DATA.durBuckets,"sessions"));
+document.getElementById("calloutTime").innerHTML =
+  "<b>Read the timing carefully.</b> These now count real prompt→reply turns only (tool-result messages excluded — that fix cut the pair count from 69k to 7k). Response time is measured turn latency: 67% of turns finish under 10s, avg 16.7s. " +
+  "“Time before each prompt” is your read/think gap between a reply and your next message — trustworthy for short values, but the 1h+ bucket (254) is away-from-keyboard, not thinking. “Session length” still includes idle: the 8h+ bucket (64 sessions) is left-open windows, not 8h of work.";
+
+// ============ ERROR LOOPS (dual measure: hours bar + resolved line-ish) ============
+(function(){
+  const rows=DATA.errMonthly, W=1040,H=240,m={t:16,r:16,b:38,l:44};
+  const iw=W-m.l-m.r, ih=H-m.t-m.b;
+  const svg=el("svg",{viewBox:`0 0 ${W} ${H}`,role:"img"},document.getElementById("chartErr"));
+  const maxH=Math.max(...rows.map(d=>d.hours)), n=rows.length, step=iw/n, bw=Math.min(54,step*0.5);
+  for(let i=0;i<=3;i++){ const v=maxH*i/3,y=m.t+ih-ih*v/maxH;
+    el("line",{x1:m.l,y1:y,x2:m.l+iw,y2:y,stroke:"var(--grid)","stroke-width":1},svg);
+    el("text",{x:m.l-6,y:y+4,"text-anchor":"end",class:"tick"},svg).textContent=v.toFixed(0)+"h"; }
+  rows.forEach((d,i)=>{
+    const cx=m.l+step*i+step/2, bh=ih*d.hours/maxH, y=m.t+ih-bh;
+    el("rect",{x:cx-bw/2,y:y,width:bw,height:Math.max(bh,2),rx:4,fill:"var(--s1)"},svg);
+    el("text",{x:cx,y:H-22,"text-anchor":"middle",class:"tick"},svg).textContent=new Date(d.month+"-01T00:00").toLocaleDateString("en",{month:"short"});
+    const pct=Math.round(100*d.resolved/d.loops);
+    el("text",{x:cx,y:y-6,"text-anchor":"middle",class:"bar-val",fill:"var(--good)"},svg).textContent=pct+"%";
+    const hit=el("rect",{x:cx-step/2,y:m.t,width:step,height:ih,fill:"transparent"},svg); hit.style.cursor="pointer";
+    hit.addEventListener("mousemove",e=>showTT(e,`<b>${d.month}</b><br><span class="muted">${d.hours}h in error loops</span><br><span class="muted">${d.loops} loops · ${pct}% resolved · avg ${d.avg_exch} exchanges</span>`));
+    hit.addEventListener("mouseleave",hideTT);
+  });
+})();
+
+// ============ BREAKDOWNS ============
+(function(){
+  const rows=[...DATA.models].sort((a,b)=>b.output_tokens-a.output_tokens);
+  const slots=["--s1","--s2","--s3","--s4","--s5","--s6","--s7","--s8","--s3"];
+  hbar("chartModel",rows,{labelW:170,label:d=>shortModel(d.model),value:d=>d.output_tokens,valFmt:fmt,
+    colorFor:(d,i)=>`var(${slots[i]})`,
+    tip:d=>`<b>${shortModel(d.model)}</b><br><span class="muted">${fmt(d.output_tokens)} output tokens</span><br><span class="muted">${fmt(d.msgs)} assistant messages</span>`});
+})();
+hbar("chartCat",DATA.categories,{labelW:130,label:d=>d.cat.replace(/_/g," "),value:d=>d.n,valFmt:fmt,colorFor:()=>"var(--s1)",
+  tip:d=>`<b>${d.cat.replace(/_/g," ")}</b><br><span class="muted">${d.n.toLocaleString()} messages</span>`});
+hbar("chartTools",DATA.tools,{labelW:190,label:d=>d.tool_name,value:d=>d.n,valFmt:fmt,colorFor:()=>"var(--s1)",
+  tip:d=>`<b>${d.tool_name}</b><br><span class="muted">${d.n.toLocaleString()} calls</span>`});
+hbar("chartProj",DATA.projects,{labelW:210,label:d=>d.p,value:d=>d.sessions,valFmt:v=>String(v),colorFor:()=>"var(--s1)",
+  tip:d=>`<b>${d.p}</b><br><span class="muted">${d.sessions} sessions · ${fmt(d.out)} output tokens</span>`});
+hbar("chartEntry",DATA.entry,{labelW:150,label:d=>d.e,value:d=>d.n,valFmt:v=>String(v),colorFor:()=>"var(--s1)",
+  tip:d=>`<b>${d.e}</b><br><span class="muted">${d.n} sessions</span>`});
+
+document.getElementById("foot").innerHTML =
+  "Source: <b>~/.claude/telemetry.db</b>, your local ingest of ~/.claude/projects logs (refreshed 2026-08-10). " +
+  "All times PDT (UTC−7); the Apr–Aug window is entirely in daylight time. Task categories are regex-classified from prompt text — directional, not audited. " +
+  "Cache-read counts context reused across turns, not new generation. Median session and away-time buckets include idle gaps.";
+
+// theme toggle
+document.getElementById("themeBtn").addEventListener("click",()=>{
+  const cur=document.documentElement.getAttribute("data-theme");
+  const dark=matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.setAttribute("data-theme", cur?(cur==="dark"?"light":"dark"):(dark?"light":"dark"));
+});
+</script>
+</body>
+</html>

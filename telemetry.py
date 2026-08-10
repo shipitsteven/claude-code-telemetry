@@ -26,6 +26,14 @@ from ingest import init_db, run_bulk_ingest
 from metrics import compute_all
 
 
+def _run_reclassify(db_path):
+    """Action-based reclassification + failure-based error loops. Runs after
+    compute_all so it overrides the weaker text-only categories and keyword loops."""
+    from reclassify import run as reclassify_run
+    rc, null = reclassify_run(db_path)
+    print(f"Reclassified {rc} prompts ({null} still unclassified)")
+
+
 def print_summary(db_path: Path = DB_PATH):
     """Print a summary dashboard of telemetry data."""
     conn = init_db(db_path)
@@ -241,11 +249,13 @@ def interactive_query(db_path: Path = DB_PATH):
 
 def main():
     parser = argparse.ArgumentParser(description="Claude Code Telemetry Pipeline")
-    parser.add_argument("command", choices=["init", "ingest", "metrics", "git", "all", "watch", "query", "summary", "tags", "suggest-tags", "auto-tag"],
+    parser.add_argument("command", choices=["init", "ingest", "metrics", "git", "all", "watch", "query", "summary", "tags", "suggest-tags", "auto-tag", "enrich"],
                         help="Command to run")
     parser.add_argument("--db", type=str, default=str(DB_PATH), help="Database path")
     parser.add_argument("--historical", action="store_true", help="Include historical data")
     parser.add_argument("--start-date", type=str, default=TRACKING_START, help="Tracking start (ISO 8601)")
+    parser.add_argument("--limit", type=int, default=None, help="enrich: max sessions to process")
+    parser.add_argument("--all-sessions", action="store_true", help="enrich: re-run even already-enriched sessions")
 
     args = parser.parse_args()
     db_path = Path(args.db)
@@ -258,6 +268,7 @@ def main():
 
     elif args.command == "metrics":
         compute_all(db_path)
+        _run_reclassify(db_path)
 
     elif args.command == "git":
         run_git_correlation(db_path)
@@ -265,7 +276,12 @@ def main():
     elif args.command == "all":
         run_bulk_ingest(db_path, args.start_date, args.historical)
         compute_all(db_path)
+        _run_reclassify(db_path)
         run_git_correlation(db_path)
+
+    elif args.command == "enrich":
+        from llm_enrich import run as enrich_run
+        enrich_run(db_path, limit=args.limit, only_missing=not args.all_sessions)
 
     elif args.command == "watch":
         from watcher import run_watcher

@@ -62,6 +62,52 @@ CATEGORY_PATTERNS = {
     ],
 }
 
+# ── Action-based classification (backbone) ──────────────────────
+# What ran in a turn is a stronger signal than what the prompt said. Each turn's
+# tool calls are scored against these; the winning category beats text regex.
+# Ordered by specificity: earlier keys win ties (see reclassify.score_tools).
+TOOL_CATEGORY_RULES = {
+    "code_review": {
+        "tools": {"mcp__builder-mcp__CRRevisionCreator", "mcp__builder-mcp__CRAddComment",
+                  "mcp__builder-mcp__CrCheckout", "mcp__builder-mcp__CodeReviewWriteActions",
+                  "mcp__builder-mcp__CodeReviewReadActions"},
+        "bash": [r"\bcr\b"],
+    },
+    "version_control": {
+        "bash": [r"\bgit\s+(commit|push|rebase|merge|cherry-pick|reset|revert|diff|log|show|blame|status|add|checkout|branch|stash)\b"],
+    },
+    "testing": {
+        "tools": {"mcp__builder-mcp__RunIntegrationTest", "mcp__builder-mcp__ReadRemoteTestRun",
+                  "mcp__builder-mcp__TestCoverage", "mcp__builder-mcp__MutationTestTool"},
+        "bash": [r"\b(xcodebuild.*test|swift test|pytest|jest|npm test|brazil-build test)\b"],
+        "file": [r"(?i)(test|spec)s?\b", r"Tests?\.\w+$"],
+    },
+    "infra_ops": {
+        "tools": {"mcp__builder-mcp__GetPipelineDetails", "mcp__builder-mcp__GetPipelineHealth",
+                  "mcp__builder-mcp__ApolloReadActions", "mcp__builder-mcp__BrazilWorkspace"},
+        "bash": [r"\b(brazil|apollo|ada credentials|aws\s|kubectl|deploy)\b"],
+    },
+    "research_docs": {
+        "tools": {"mcp__builder-mcp__InternalSearch", "mcp__builder-mcp__ReadInternalWebsites",
+                  "WebFetch", "WebSearch", "mcp__builder-mcp__SearchAcronymCentral"},
+    },
+    "investigation": {
+        "tools": {"Grep", "Glob", "mcp__builder-mcp__InternalCodeSearch"},
+        "read_heavy": True,  # Read-dominated turns with no Edit/Write
+    },
+    "implementation": {
+        "tools": {"Write", "Edit", "NotebookEdit"},
+    },
+}
+
+# Priority when a turn matches several categories (index 0 wins).
+CATEGORY_PRIORITY = [
+    "code_review", "testing", "version_control", "infra_ops",
+    "implementation", "investigation", "research_docs",
+    "debugging", "refactoring", "spec_generation", "config_tooling",
+    "communication", "orchestration",
+]
+
 # Error detection patterns (for error loop identification)
 ERROR_PATTERNS = [
     r"(?i)(error|fail|exception|traceback|panic|fatal|abort)",
