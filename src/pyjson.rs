@@ -26,19 +26,35 @@ struct P<'a> {
 
 /// `json.loads(line).get("timestamp")` when truthy. Ok(None) covers ValueError and falsy values.
 pub fn top_timestamp(line: &str) -> R<Option<String>> {
-    let mut p = P { b: line.as_bytes(), i: 0, depth: 0 };
+    let mut p = P {
+        b: line.as_bytes(),
+        i: 0,
+        depth: 0,
+    };
     p.ws();
-    let parsed = if p.peek() == Some(b'{') { p.object(true).map(|(_, ts)| Some(ts)) } else { p.value().map(|_| None) };
+    let parsed = if p.peek() == Some(b'{') {
+        p.object(true).map(|(_, ts)| Some(ts))
+    } else {
+        p.value().map(|_| None)
+    };
     let ts = match parsed {
         Err(Bad::Value) => return Ok(None),
-        Err(Bad::Recursion) => return Err(Fail::Err("maximum recursion depth exceeded while decoding a JSON object".into())),
+        Err(Bad::Recursion) => {
+            return Err(Fail::Err(
+                "maximum recursion depth exceeded while decoding a JSON object".into(),
+            ));
+        }
         Ok(ts) => {
             p.ws();
             if p.i != p.b.len() {
                 return Ok(None);
             }
             match ts {
-                None => return Err(Fail::Err("transcript line is JSON but not an object".into())),
+                None => {
+                    return Err(Fail::Err(
+                        "transcript line is JSON but not an object".into(),
+                    ));
+                }
                 Some(ts) => ts,
             }
         }
@@ -46,7 +62,9 @@ pub fn top_timestamp(line: &str) -> R<Option<String>> {
     match ts {
         None | Some(Kind::Falsy) => Ok(None),
         Some(Kind::Str(s, false)) => Ok(Some(s)),
-        Some(Kind::Str(_, true)) => Err(Fail::Err("transcript timestamp holds a lone surrogate".into())),
+        Some(Kind::Str(_, true)) => Err(Fail::Err(
+            "transcript timestamp holds a lone surrogate".into(),
+        )),
         Some(Kind::OtherTruthy) => Err(Fail::Err("transcript timestamp is not a string".into())),
     }
 }
@@ -64,7 +82,11 @@ impl P<'_> {
 
     fn enter(&mut self) -> Result<(), Bad> {
         self.depth += 1;
-        if self.depth > MAX_DEPTH { Err(Bad::Recursion) } else { Ok(()) }
+        if self.depth > MAX_DEPTH {
+            Err(Bad::Recursion)
+        } else {
+            Ok(())
+        }
     }
 
     fn lit(&mut self, word: &[u8], kind: Kind) -> Result<Kind, Bad> {
@@ -78,19 +100,31 @@ impl P<'_> {
 
     fn value(&mut self) -> Result<Kind, Bad> {
         match self.peek() {
-            Some(b'{') => self.object(false).map(|(nonempty, _)| if nonempty { Kind::OtherTruthy } else { Kind::Falsy }),
+            Some(b'{') => self.object(false).map(|(nonempty, _)| {
+                if nonempty {
+                    Kind::OtherTruthy
+                } else {
+                    Kind::Falsy
+                }
+            }),
             Some(b'[') => self.array(),
             Some(b'"') => {
                 self.i += 1;
                 let (s, lone) = self.string()?;
-                Ok(if s.is_empty() && !lone { Kind::Falsy } else { Kind::Str(s, lone) })
+                Ok(if s.is_empty() && !lone {
+                    Kind::Falsy
+                } else {
+                    Kind::Str(s, lone)
+                })
             }
             Some(b'n') => self.lit(b"null", Kind::Falsy),
             Some(b't') => self.lit(b"true", Kind::OtherTruthy),
             Some(b'f') => self.lit(b"false", Kind::Falsy),
             Some(b'N') => self.lit(b"NaN", Kind::OtherTruthy),
             Some(b'I') => self.lit(b"Infinity", Kind::OtherTruthy),
-            Some(b'-') if self.b[self.i + 1..].starts_with(b"Infinity") => self.lit(b"-Infinity", Kind::OtherTruthy),
+            Some(b'-') if self.b[self.i + 1..].starts_with(b"Infinity") => {
+                self.lit(b"-Infinity", Kind::OtherTruthy)
+            }
             _ => self.number(),
         }
     }
@@ -135,8 +169,15 @@ impl P<'_> {
         }
         let text = &self.b[start..self.i];
         if is_float {
-            let v: f64 = std::str::from_utf8(text).ok().and_then(|t| t.parse().ok()).ok_or(Bad::Value)?;
-            Ok(if v == 0.0 { Kind::Falsy } else { Kind::OtherTruthy })
+            let v: f64 = std::str::from_utf8(text)
+                .ok()
+                .and_then(|t| t.parse().ok())
+                .ok_or(Bad::Value)?;
+            Ok(if v == 0.0 {
+                Kind::Falsy
+            } else {
+                Kind::OtherTruthy
+            })
         } else if int_digits > MAX_INT_DIGITS {
             Err(Bad::Value)
         } else if text.iter().any(|c| (b'1'..=b'9').contains(c)) {
@@ -151,7 +192,8 @@ impl P<'_> {
         if !h.iter().all(u8::is_ascii_hexdigit) {
             return Err(Bad::Value);
         }
-        u32::from_str_radix(std::str::from_utf8(h).map_err(|_| Bad::Value)?, 16).map_err(|_| Bad::Value)
+        u32::from_str_radix(std::str::from_utf8(h).map_err(|_| Bad::Value)?, 16)
+            .map_err(|_| Bad::Value)
     }
 
     fn string(&mut self) -> Result<(String, bool), Bad> {
@@ -190,7 +232,9 @@ impl P<'_> {
                                 let c2 = self.hex4(self.i + 3)?;
                                 if (0xDC00..0xE000).contains(&c2) {
                                     self.i += 6;
-                                    joined = char::from_u32(0x10000 + ((c - 0xD800) << 10) + (c2 - 0xDC00));
+                                    joined = char::from_u32(
+                                        0x10000 + ((c - 0xD800) << 10) + (c2 - 0xDC00),
+                                    );
                                 }
                             }
                             match joined.or_else(|| char::from_u32(c)) {
@@ -238,7 +282,11 @@ impl P<'_> {
             }
         }
         self.depth -= 1;
-        Ok(if nonempty { Kind::OtherTruthy } else { Kind::Falsy })
+        Ok(if nonempty {
+            Kind::OtherTruthy
+        } else {
+            Kind::Falsy
+        })
     }
 
     fn object(&mut self, top: bool) -> Result<(bool, Option<Kind>), Bad> {
@@ -298,9 +346,18 @@ mod tests {
 
     #[test]
     fn takes_top_level_string_timestamp() {
-        assert_eq!(ts("{\"timestamp\": \"2026-01-01T00:00:00Z\"}\n"), Ok(Some("2026-01-01T00:00:00Z".into())));
-        assert_eq!(ts("{\"a\":{\"timestamp\":\"x\"},\"timestamp\":\"y\",\"timestamp\":\"z\"}"), Ok(Some("z".into())));
-        assert_eq!(ts("{\"time\\u0073tamp\":\"\\ud83d\\ude00\"}"), Ok(Some("\u{1F600}".into())));
+        assert_eq!(
+            ts("{\"timestamp\": \"2026-01-01T00:00:00Z\"}\n"),
+            Ok(Some("2026-01-01T00:00:00Z".into()))
+        );
+        assert_eq!(
+            ts("{\"a\":{\"timestamp\":\"x\"},\"timestamp\":\"y\",\"timestamp\":\"z\"}"),
+            Ok(Some("z".into()))
+        );
+        assert_eq!(
+            ts("{\"time\\u0073tamp\":\"\\ud83d\\ude00\"}"),
+            Ok(Some("\u{1F600}".into()))
+        );
     }
 
     #[test]
@@ -334,12 +391,20 @@ mod tests {
 
     #[test]
     fn accepts_python_extensions() {
-        assert_eq!(ts("{\"a\":NaN,\"b\":-Infinity,\"c\":\"\\udc00\",\"timestamp\":\"t\"}"), Ok(Some("t".into())));
+        assert_eq!(
+            ts("{\"a\":NaN,\"b\":-Infinity,\"c\":\"\\udc00\",\"timestamp\":\"t\"}"),
+            Ok(Some("t".into()))
+        );
     }
 
     #[test]
     fn fails_where_python_raises_outside_value_error() {
-        std::thread::Builder::new().stack_size(64 << 20).spawn(raises_cases).unwrap().join().unwrap();
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(raises_cases)
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     fn raises_cases() {
@@ -347,7 +412,13 @@ mod tests {
         assert!(ts("\"s\"").is_err());
         assert!(ts("{\"timestamp\":5}").is_err());
         assert!(ts("{\"timestamp\":\"\\ud800\"}").is_err());
-        let nested = |n: usize| format!("{{\"a\":{}{},\"timestamp\":\"x\"}}", "[".repeat(n), "]".repeat(n));
+        let nested = |n: usize| {
+            format!(
+                "{{\"a\":{}{},\"timestamp\":\"x\"}}",
+                "[".repeat(n),
+                "]".repeat(n)
+            )
+        };
         assert_eq!(ts(&nested(9996)), Ok(Some("x".into())));
         assert!(ts(&nested(9997)).is_err());
         assert_eq!(ts(&"[".repeat(2000)), Ok(None));

@@ -14,7 +14,10 @@ pub fn truthy(v: &Value) -> bool {
 pub fn text(v: &Value) -> R<&str> {
     match v {
         Value::Text(s) => Ok(s),
-        other => Err(Fail::Err(format!("unsupported format string for {}", py_str(other)?))),
+        other => Err(Fail::Err(format!(
+            "unsupported format string for {}",
+            py_str(other)?
+        ))),
     }
 }
 
@@ -56,7 +59,11 @@ pub fn py_repr(v: f64) -> String {
         }
     } else {
         let (first, rest) = digits.split_at(1);
-        let m = if rest.is_empty() { first.to_string() } else { format!("{first}.{rest}") };
+        let m = if rest.is_empty() {
+            first.to_string()
+        } else {
+            format!("{first}.{rest}")
+        };
         format!("{m}e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs())
     };
     format!("{sign}{body}")
@@ -94,7 +101,11 @@ pub fn json_value(v: &Value) -> R<String> {
             o.push('"');
             o
         }
-        Value::Blob(_) => return Err(Fail::Err("Object of type bytes is not JSON serializable".into())),
+        Value::Blob(_) => {
+            return Err(Fail::Err(
+                "Object of type bytes is not JSON serializable".into(),
+            ));
+        }
     })
 }
 
@@ -104,7 +115,11 @@ pub fn py_float(s: &str) -> Option<f64> {
     let b = s.as_bytes();
     if b.contains(&b'_') {
         for (i, &c) in b.iter().enumerate() {
-            if c == b'_' && !(i > 0 && b[i - 1].is_ascii_digit() && b.get(i + 1).is_some_and(u8::is_ascii_digit)) {
+            if c == b'_'
+                && !(i > 0
+                    && b[i - 1].is_ascii_digit()
+                    && b.get(i + 1).is_some_and(u8::is_ascii_digit))
+            {
                 return None;
             }
         }
@@ -158,7 +173,14 @@ mod tests {
 
     #[test]
     fn float_parse_matches_python() {
-        for (s, want) in [(" 0.5 ", Some(0.5)), ("1_0.5", Some(10.5)), ("1e1_0", Some(1e10)), ("inf", Some(f64::INFINITY)), ("+.5", Some(0.5)), ("5.", Some(5.0))] {
+        for (s, want) in [
+            (" 0.5 ", Some(0.5)),
+            ("1_0.5", Some(10.5)),
+            ("1e1_0", Some(1e10)),
+            ("inf", Some(f64::INFINITY)),
+            ("+.5", Some(0.5)),
+            ("5.", Some(5.0)),
+        ] {
             assert_eq!(py_float(s), want, "{s}");
         }
         for s in ["", "_1", "1_", "1__0", "1_.5", "0x10", "abc", "1e", "."] {
@@ -170,8 +192,14 @@ mod tests {
     #[test]
     fn json_escapes_like_ensure_ascii() {
         let v = Value::Text("a\"\\\n\u{7f}\u{e9}\u{1F600}\u{1}".into());
-        assert_eq!(json_value(&v).ok().as_deref(), Some("\"a\\\"\\\\\\n\\u007f\\u00e9\\ud83d\\ude00\\u0001\""));
+        assert_eq!(
+            json_value(&v).ok().as_deref(),
+            Some("\"a\\\"\\\\\\n\\u007f\\u00e9\\ud83d\\ude00\\u0001\"")
+        );
         assert_eq!(json_value(&Value::Real(1.5)).ok().as_deref(), Some("1.5"));
-        assert_eq!(json_value(&Value::Real(f64::INFINITY)).ok().as_deref(), Some("Infinity"));
+        assert_eq!(
+            json_value(&Value::Real(f64::INFINITY)).ok().as_deref(),
+            Some("Infinity")
+        );
     }
 }

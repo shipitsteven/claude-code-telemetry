@@ -54,7 +54,10 @@ struct Out(BufWriter<io::Stdout>);
 
 impl Out {
     fn line(&mut self, s: &str) -> R<()> {
-        self.0.write_all(s.as_bytes()).and_then(|()| self.0.write_all(b"\n")).map_err(|_| Fail::Stdout)
+        self.0
+            .write_all(s.as_bytes())
+            .and_then(|()| self.0.write_all(b"\n"))
+            .map_err(|_| Fail::Stdout)
     }
 }
 
@@ -63,7 +66,11 @@ fn home() -> PathBuf {
         Some(h) => {
             let b = h.as_bytes();
             let end = b.iter().rposition(|&c| c != b'/').map_or(0, |i| i + 1);
-            if end == 0 { PathBuf::from("/") } else { PathBuf::from(std::ffi::OsStr::from_bytes(&b[..end])) }
+            if end == 0 {
+                PathBuf::from("/")
+            } else {
+                PathBuf::from(std::ffi::OsStr::from_bytes(&b[..end]))
+            }
         }
         None => std::env::home_dir().unwrap_or_default(),
     }
@@ -71,7 +78,9 @@ fn home() -> PathBuf {
 
 fn init_db() -> rusqlite::Result<Connection> {
     let path = home().join(".claude").join("telemetry.db");
-    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+        | OpenFlags::SQLITE_OPEN_CREATE
+        | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(path, flags)?;
     conn.busy_timeout(Duration::from_secs(5))?;
     conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
@@ -80,7 +89,9 @@ fn init_db() -> rusqlite::Result<Connection> {
 }
 
 fn now_iso() -> String {
-    let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let d = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     let secs = d.as_secs() as i64;
     let (days, sod) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
     let z = days + 719_468;
@@ -129,7 +140,9 @@ fn jsonl_start(session_id: &str) -> R<Option<String>> {
     if !projects.is_dir() {
         return Ok(None);
     }
-    let Ok(entries) = std::fs::read_dir(&projects).and_then(|it| it.collect::<io::Result<Vec<_>>>()) else {
+    let Ok(entries) =
+        std::fs::read_dir(&projects).and_then(|it| it.collect::<io::Result<Vec<_>>>())
+    else {
         return Ok(None);
     };
     let want = format!("{session_id}.jsonl");
@@ -137,7 +150,9 @@ fn jsonl_start(session_id: &str) -> R<Option<String>> {
         if !std::fs::metadata(dir.path()).is_ok_and(|m| m.is_dir()) {
             continue;
         }
-        let Ok(files) = std::fs::read_dir(dir.path()).and_then(|it| it.collect::<io::Result<Vec<_>>>()) else {
+        let Ok(files) =
+            std::fs::read_dir(dir.path()).and_then(|it| it.collect::<io::Result<Vec<_>>>())
+        else {
             continue;
         };
         for f in files {
@@ -151,7 +166,14 @@ fn jsonl_start(session_id: &str) -> R<Option<String>> {
     Ok(None)
 }
 
-fn set_tag(conn: &Connection, out: &mut Out, session_id: &str, tag: &str, label: Option<&str>, backfill: bool) -> R<()> {
+fn set_tag(
+    conn: &Connection,
+    out: &mut Out,
+    session_id: &str,
+    tag: &str,
+    label: Option<&str>,
+    backfill: bool,
+) -> R<()> {
     let now = Value::Text(now_iso());
     let tx = conn.unchecked_transaction()?;
     tx.execute(
@@ -159,21 +181,35 @@ fn set_tag(conn: &Connection, out: &mut Out, session_id: &str, tag: &str, label:
         params![now, session_id],
     )?;
     let existing: Option<Value> = tx
-        .query_row("SELECT started_at FROM sessions WHERE session_id = ?", [session_id], |r| r.get(0))
+        .query_row(
+            "SELECT started_at FROM sessions WHERE session_id = ?",
+            [session_id],
+            |r| r.get(0),
+        )
         .optional()?;
     let tag_start = match existing {
         None => {
-            let stub = if backfill { jsonl_start(session_id)?.map(Value::Text) } else { None };
+            let stub = if backfill {
+                jsonl_start(session_id)?.map(Value::Text)
+            } else {
+                None
+            };
             let stub = stub.unwrap_or_else(|| now.clone());
-            tx.execute("INSERT INTO sessions (session_id, started_at) VALUES (?, ?)", params![session_id, stub])?;
+            tx.execute(
+                "INSERT INTO sessions (session_id, started_at) VALUES (?, ?)",
+                params![session_id, stub],
+            )?;
             stub
         }
         Some(start) if backfill => {
             let start = if truthy(&start) {
                 start
             } else {
-                let first: Value =
-                    tx.query_row("SELECT MIN(timestamp) FROM messages WHERE session_id = ?", [session_id], |r| r.get(0))?;
+                let first: Value = tx.query_row(
+                    "SELECT MIN(timestamp) FROM messages WHERE session_id = ?",
+                    [session_id],
+                    |r| r.get(0),
+                )?;
                 first
             };
             if truthy(&start) { start } else { now.clone() }
@@ -192,7 +228,10 @@ fn set_tag(conn: &Connection, out: &mut Out, session_id: &str, tag: &str, label:
     }
     out.line(&format!("Tagged: {display}"))?;
     if backfill {
-        out.line(&format!("  started_at backfilled to: {}", py_str(&tag_start)?))?;
+        out.line(&format!(
+            "  started_at backfilled to: {}",
+            py_str(&tag_start)?
+        ))?;
     }
     Ok(())
 }
@@ -232,7 +271,9 @@ fn show_history(conn: &Connection, out: &mut Out, session_id: &str) -> R<()> {
          WHERE st.session_id = ? ORDER BY st.started_at ASC",
     )?;
     let rows: Vec<[Value; 5]> = stmt
-        .query_map([session_id], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?]))?
+        .query_map([session_id], |r| {
+            Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?])
+        })?
         .collect::<rusqlite::Result<_>>()?;
     let short = prefix(session_id, 8);
     if rows.is_empty() {
@@ -260,7 +301,10 @@ fn real(v: &Value) -> R<f64> {
     match v {
         Value::Real(f) => Ok(*f),
         Value::Integer(i) => Ok(*i as f64),
-        _ => Err(Fail::Err(format!("unsupported format string for {}", py_str(v)?))),
+        _ => Err(Fail::Err(format!(
+            "unsupported format string for {}",
+            py_str(v)?
+        ))),
     }
 }
 
@@ -274,15 +318,32 @@ fn list_all(conn: &Connection, out: &mut Out) -> R<()> {
          ORDER BY st.started_at DESC",
     )?;
     let rows: Vec<[Value; 7]> = stmt
-        .query_map([], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?]))?
+        .query_map([], |r| {
+            Ok([
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+            ])
+        })?
         .collect::<rusqlite::Result<_>>()?;
     if rows.is_empty() {
         return out.line("No tags recorded.");
     }
-    out.line(&format!("{:20} {:15} {:25} {:25} {:8}", "Session", "Tag", "Label", "Started", "Status"))?;
+    out.line(&format!(
+        "{:20} {:15} {:25} {:25} {:8}",
+        "Session", "Tag", "Label", "Started", "Status"
+    ))?;
     out.line(&"-".repeat(95))?;
     for [session_id, slug, tag, label, started, ended, auto_closed] in &rows {
-        let name = if truthy(slug) { text(slug)?.to_string() } else { format!("{}...", prefix(text(session_id)?, 12)) };
+        let name = if truthy(slug) {
+            text(slug)?.to_string()
+        } else {
+            format!("{}...", prefix(text(session_id)?, 12))
+        };
         let status = if *ended == Value::Null {
             "ACTIVE"
         } else if truthy(auto_closed) {
@@ -291,7 +352,11 @@ fn list_all(conn: &Connection, out: &mut Out) -> R<()> {
             "ended"
         };
         let label = if truthy(label) { text(label)? } else { "" };
-        out.line(&format!("{name:20} {:15} {label:25} {:25} {status:8}", text(tag)?, text(started)?))?;
+        out.line(&format!(
+            "{name:20} {:15} {label:25} {:25} {status:8}",
+            text(tag)?,
+            text(started)?
+        ))?;
     }
 
     let mut stmt = conn.prepare(
@@ -305,8 +370,9 @@ fn list_all(conn: &Connection, out: &mut Out) -> R<()> {
          AND COALESCE(st.ended_at, s.ended_at) IS NOT NULL \
          GROUP BY st.tag ORDER BY hours DESC",
     )?;
-    let time_rows: Vec<(Value, i64, Value)> =
-        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+    let time_rows: Vec<(Value, i64, Value)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
     if !time_rows.is_empty() {
         let mut total_hours = 0.0_f64;
         for (_, _, h) in &time_rows {
@@ -318,8 +384,15 @@ fn list_all(conn: &Connection, out: &mut Out) -> R<()> {
         out.line(&"-".repeat(40))?;
         for (tag, sessions, hours) in &time_rows {
             let hours = real(hours)?;
-            let pct = if total_hours > 0.0 { hours / total_hours * 100.0 } else { 0.0 };
-            out.line(&format!("  {:15} {sessions:3} sessions  {hours:6.1}h  ({pct:4.0}%)", text(tag)?))?;
+            let pct = if total_hours > 0.0 {
+                hours / total_hours * 100.0
+            } else {
+                0.0
+            };
+            out.line(&format!(
+                "  {:15} {sessions:3} sessions  {hours:6.1}h  ({pct:4.0}%)",
+                text(tag)?
+            ))?;
         }
         out.line(&format!("  {:15} {:>12} {total_hours:6.1}h", "TOTAL", ""))?;
     }
@@ -334,7 +407,11 @@ fn list_all(conn: &Connection, out: &mut Out) -> R<()> {
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     if count > 0 {
-        let h = if truthy(&hours) { py_str(&hours)? } else { "0".to_string() };
+        let h = if truthy(&hours) {
+            py_str(&hours)?
+        } else {
+            "0".to_string()
+        };
         out.line(&format!("\n  Untagged:  {count} sessions, ~{h}h"))?;
     }
     Ok(())
@@ -401,8 +478,9 @@ fn untagged_sessions(conn: &Connection) -> R<Vec<Candidate>> {
            AND s.ended_at IS NOT NULL \
          ORDER BY s.started_at DESC",
     )?;
-    let rows: Vec<(Value, Value, Value, i64)> =
-        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
+    let rows: Vec<(Value, Value, Value, i64)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(5)?)))?
+        .collect::<rusqlite::Result<_>>()?;
     let mut cats = conn.prepare(
         "SELECT task_category, COUNT(*) \
          FROM prompt_pairs WHERE session_id = ? AND task_category IS NOT NULL \
@@ -413,8 +491,9 @@ fn untagged_sessions(conn: &Connection) -> R<Vec<Candidate>> {
         if user_msgs < 2 {
             continue;
         }
-        let categories: Vec<(Value, i64)> =
-            cats.query_map([&session_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let categories: Vec<(Value, i64)> = cats
+            .query_map([&session_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
         let (suggested_tag, confidence, hint) = infer_tag(&categories, &cwd)?;
         results.push(Candidate {
             session_id: text(&session_id)?.to_string(),
@@ -430,7 +509,11 @@ fn untagged_sessions(conn: &Connection) -> R<Vec<Candidate>> {
 }
 
 fn display_name(c: &Candidate) -> R<String> {
-    Ok(if truthy(&c.slug) { text(&c.slug)?.to_string() } else { format!("{}...", prefix(&c.session_id, 12)) })
+    Ok(if truthy(&c.slug) {
+        text(&c.slug)?.to_string()
+    } else {
+        format!("{}...", prefix(&c.session_id, 12))
+    })
 }
 
 fn suggest_tags(conn: &Connection, out: &mut Out) -> R<()> {
@@ -446,7 +529,11 @@ fn suggest_tags(conn: &Connection, out: &mut Out) -> R<()> {
     for s in &sessions {
         let mut sorted: Vec<&(Value, i64)> = s.categories.iter().collect();
         sorted.sort_by_key(|(_, n)| -n);
-        let cats = sorted.iter().map(|(k, n)| Ok(format!("{}:{n}", py_str(k)?))).collect::<R<Vec<_>>>()?.join(", ");
+        let cats = sorted
+            .iter()
+            .map(|(k, n)| Ok(format!("{}:{n}", py_str(k)?)))
+            .collect::<R<Vec<_>>>()?
+            .join(", ");
         let conf_bar = "*".repeat((s.confidence * 5.0) as usize);
         out.line(&format!(
             "{:25} {:12} {conf_bar:5} {:25} {cats:30} {:>4}",
@@ -456,10 +543,15 @@ fn suggest_tags(conn: &Connection, out: &mut Out) -> R<()> {
             s.user_msgs
         ))?;
     }
-    out.line(&format!("\n{} untagged sessions. Run 'python tag.py auto-tag' to apply.", sessions.len()))?;
+    out.line(&format!(
+        "\n{} untagged sessions. Run 'python tag.py auto-tag' to apply.",
+        sessions.len()
+    ))?;
     let low_conf = sessions.iter().filter(|s| s.confidence < 0.5).count();
     if low_conf > 0 {
-        out.line(&format!("  ({low_conf} with low confidence \u{2014} review before applying)"))?;
+        out.line(&format!(
+            "  ({low_conf} with low confidence \u{2014} review before applying)"
+        ))?;
     }
     Ok(())
 }
@@ -476,7 +568,14 @@ fn auto_tag(conn: &Connection, out: &mut Out, min_confidence: f64) -> R<()> {
             continue;
         }
         let label = format!("[auto] {}", s.hint);
-        set_tag(conn, out, &s.session_id, s.suggested_tag, Some(&label), true)?;
+        set_tag(
+            conn,
+            out,
+            &s.session_id,
+            s.suggested_tag,
+            Some(&label),
+            true,
+        )?;
         applied += 1;
     }
     out.line(&format!(
@@ -493,7 +592,10 @@ fn run(argv: &[OsString], out: &mut Out) -> R<()> {
     let conn = init_db()?;
     let argv: Vec<&str> = argv
         .iter()
-        .map(|a| a.to_str().ok_or_else(|| Fail::Err("argument is not valid UTF-8".into())))
+        .map(|a| {
+            a.to_str()
+                .ok_or_else(|| Fail::Err("argument is not valid UTF-8".into()))
+        })
         .collect::<R<_>>()?;
     match argv[1] {
         "set" => {
@@ -510,7 +612,10 @@ fn run(argv: &[OsString], out: &mut Out) -> R<()> {
             let tag = args[1].to_lowercase();
             let label = (args.len() > 2).then(|| args[2..].join(" "));
             if !VALID_TAGS.contains(&tag.as_str()) {
-                out.line(&format!("Warning: '{tag}' is not a standard tag. Standard tags: {}", VALID_TAGS.join(", ")))?;
+                out.line(&format!(
+                    "Warning: '{tag}' is not a standard tag. Standard tags: {}",
+                    VALID_TAGS.join(", ")
+                ))?;
                 out.line("Proceeding anyway (custom tags are allowed).")?;
             }
             set_tag(&conn, out, args[0], &tag, label.as_deref(), backfill)?;
