@@ -5,7 +5,7 @@ Contract: `tag.py` at baseline commit c87b3e0 (live working-tree version, 436 li
 ## Argv (hand-parsed `sys.argv`, not argparse: no prefix matching)
 | argv | Behavior | Exit |
 |---|---|---|
-| (none) | print `__doc__` + `\n`. No database access. | 1 |
+| (none) | print `__doc__` + `\n`. Only the `config.py` import-time read touches the database. | 1 |
 | `set [--backfill] <sid> <tag> [label...]` | `--backfill` only when it is argv[2]. Fewer than 2 args after it: 2 usage lines. `tag` is lowercased (`str.lower`). Label = remaining args joined with one space; absent = NULL; `""` stays `""`. A tag outside `VALID_TAGS` prints 2 warning lines and continues. | 0 / 1 |
 | `get <sid>` | one JSON line: `{"tag": ..., "label": ..., "started_at": ...}` or `null`. Extra args ignored. | 0 / 1 |
 | `history <sid>` | text table, sid cut to 8 code points | 0 / 1 |
@@ -20,8 +20,10 @@ Order: with 1 or more args, `init_db` runs BEFORE any argument check, so every s
 - Reads and writes `$HOME/.claude/telemetry.db` (`Path.home()` reads `$HOME`). No env override, no `--db` flag.
 - `init_db`: `sqlite3.connect` (creates the file, mode 0644 minus umask; fails if `~/.claude` is missing), `PRAGMA journal_mode=WAL`, `PRAGMA foreign_keys=ON`, `executescript(schema.sql)`. The script holds `INSERT OR IGNORE INTO config`, so every run takes the write lock briefly, `get` included.
 - Busy timeout 5 s (Python default `timeout=5.0`). Locked past 5 s: exception, exit 1.
-- `set --backfill` for a session with no `sessions` row reads `$HOME/.claude/projects/*/<sid>.jsonl` (Python 3.12 pathlib glob: scandir order, every entry that `is_dir()` follows symlinks, hidden names match `*`, exact case-sensitive name match). Per file: text mode UTF-8, `errors="ignore"`, universal newlines (`\r`, `\n`, `\r\n`), `json.loads(line).get("timestamp")`; `ValueError` skips the line; first truthy value wins.
-- Import side effect: `config.py` opens the database read-only at import to read `tracking_start_date` and ignores `OperationalError`. No net effect on files.
+- `set --backfill` for a session with no `sessions` row reads `$HOME/.claude/projects/*/<sid>.jsonl` (Python 3.12 pathlib glob: scandir order, only the `*` part needs `is_dir()` (follows symlinks), hidden names match `*`, exact case-sensitive name match for the last part, which matches any entry type: a directory or broken symlink with that name makes `open()` raise, exit 1). Per file: text mode UTF-8, `errors="ignore"`, universal newlines (`\r`, `\n`, `\r\n`), `json.loads(line).get("timestamp")`; `ValueError` skips the line; first truthy value wins. Duplicate keys: the last wins. A line that is valid JSON but not an object raises `AttributeError`, and 9998 or more nesting levels raise `RecursionError` (measured on 3.12.13): both end the run, exit 1, rollback.
+- This scan runs inside the `set_tag` transaction, after the `UPDATE`, so the write lock is held while transcripts are read.
+- Import side effect: `config.py` opens the database (read-write connection, `SELECT` only) at import to read `tracking_start_date` and ignores `OperationalError`. It runs for every argv, the no-argument case too. No net effect on files.
+- `schema.sql` is read at run time from the script folder.
 
 ## Transactions (Python sqlite3 legacy mode)
 - `set_tag`: implicit `BEGIN` before the `UPDATE`; `UPDATE` (close active tags) -> `SELECT sessions.started_at` -> optional stub `INSERT INTO sessions` -> `INSERT INTO session_tags` -> `COMMIT`. Prints come after the commit. An exception before the commit rolls back.
@@ -62,21 +64,27 @@ Python importers:
 Pattern matchers (not callers): `~/.claude/skills/mine/scripts/session_mine.py:244` counts `python3 ... tag.py` commands in session logs.
 
 ## Port design
-- One binary `claude-tag` in this repo (`Cargo.toml` at the repo root, `src/main.rs`). rusqlite 0.43 `bundled` (SQLite 3.54.1; Python links 3.53.1). No other crate.
+- One binary `claude-tag` in this repo (`Cargo.toml` at the repo root, `src/main.rs`, `src/pyfmt.rs`, `src/pyjson.rs`). rusqlite 0.43 `bundled` (SQLite 3.54.1; Python links 3.53.1). No other crate.
 - `schema.sql` embedded with `include_str!` (same file `init_db` reads). `__doc__` text in `src/usage.txt`, extracted byte for byte with `ast`.
-- JSON line reader: a small strict parser that accepts what `json.loads` accepts (`NaN`, `Infinity`, `-Infinity`, lone surrogate escapes; integers over 4300 digits rejected as `ValueError`), so `jsonl_start` skips the same lines.
+- JSON line reader: a small strict parser that accepts what `json.loads` accepts (`NaN`, `Infinity`, `-Infinity`, lone surrogate escapes; integers over 4300 digits rejected as `ValueError`), so `jsonl_start` skips the same lines. Non-object lines, 9998+ levels, a lone-surrogate timestamp (Python fails at the INSERT) and a truthy non-string timestamp end the run with exit 1.
 - Values read as `rusqlite::types::Value` where Python would print any type (`started_at`, `ended_at`, the untagged hours).
+- stdout goes through an 8 KB buffer; a write error ends the run with exit 120, as Python's shutdown flush does. On every error path the buffered lines are flushed first, and the connection is dropped (not `process::exit`), so SQLite removes `-wal` and `-shm` as Python's close does.
 
 ## Intended differences (Python behavior, port behavior)
 1. Exception text: Python prints a traceback; the port prints one `claude-tag: <error>` line. Exit 1 in both.
 2. `set --backfill` with glob characters or `/` in the session id: Python globs; the port matches the name literally. Session ids are UUIDs.
-3. A truthy non-string top-level `timestamp` in a transcript: Python stores that value; the port exits 1. Claude Code writes ISO strings.
-4. A corrupt (not a database) `telemetry.db` with no arguments: Python fails at import, exit 1, no output; the port prints usage, exit 1.
+3. A truthy number or `true` as the top-level `timestamp` in a transcript: Python stores it (as text, by column affinity) and prints it; the port exits 1. A list or dict fails in both. Claude Code writes ISO strings.
+4. No arguments: Python opens the database at import (a corrupt file fails the import: exit 1, no output; a lock held in exclusive locking mode delays the usage text by 5 s); the port prints usage at once, exit 1.
 5. `auto-tag` with Unicode decimal digits in `min_conf` (for example Arabic-Indic): Python parses them; the port prints usage, exit 1.
 6. Non-UTF-8 argv bytes: the port exits 1 after `init_db` with no stdout. Python can print a warning line first, then fails, exit 1.
+7. BLOB values in printed columns: Python `history` prints the bytes repr (`b'...'`); the port exits 1. Nothing writes BLOBs to these tables.
+8. `schema.sql` is embedded at build time; a schema edit needs a rebuild. Python reads it per run.
+9. Encoding: the port always writes UTF-8 and reads transcripts as UTF-8. Python follows `PYTHONIOENCODING` and the locale (UTF-8 here).
+10. The hook no longer needs `python3` 3.10+ on the hook PATH (`/usr/bin/python3` is 3.9.6 and fails on `str | None`) or the `~/.claude/hooks/session-tag-reminder.sh` symlink to locate `tag.py`.
 
 ## Cutover (orchestrator-owned, after review)
 1. `install -m 755 target/release/claude-tag ~/bin/claude-tag` (no `.prev`: the command is new).
 2. `tag.py` becomes a shim: `__main__` execs `~/bin/claude-tag` with the same argv; `list_all(conn)`, `suggest_tags(conn)`, `auto_tag(conn, min_confidence=0.0)` run the binary. They ignore `conn`, so `telemetry.py --db <other>` reads `~/.claude/telemetry.db` for those 3 subcommands (dormant path; named for Steve).
 3. Caller edits (orchestrator commits in `~/.claude`): `/tag` command and the wrap-up skill (both profiles) switch to `claude-tag`; the `commands/tag.md` template switches in this repo.
-4. Merge `port/tag-reminder` in harness-hooks, rebuild and install `~/bin/harness-hooks`.
+4. Merge `port/tag-reminder` in harness-hooks, rebuild and install `~/bin/harness-hooks`. The branch starts at `origin/master` (local `master` is 3 commits behind it), so review it with `git diff origin/master...port/tag-reminder`.
+5. Not owned here: `~/.claude/skills/mine/scripts/session_mine.py:244` counts `python3 ... tag.py` commands; it stops counting tag commands once callers run `claude-tag`.

@@ -1,0 +1,17 @@
+
+Session tag management for Claude Code telemetry.
+
+Usage:
+    python tag.py set <session_id> <tag> [label]              # Set/switch active tag
+    python tag.py set --backfill <session_id> <tag> [label]   # Tag from session start
+    python tag.py get <session_id>                             # Get current active tag
+    python tag.py history <session_id>                         # Show tag history for session
+    python tag.py list                                         # List all tags across sessions
+    python tag.py suggest                                      # Suggest tags for untagged sessions (dry-run)
+    python tag.py auto-tag                                     # Apply suggested tags to untagged sessions
+
+Tags: feature, bug, chore, refactoring, investigation, spec, doc, orchestration, tools, learn, oncall
+Labels: free-text, e.g. "auth rewrite", "JIRA-1234", "onboarding flow"
+
+The --backfill flag sets the tag's start time to the session's start time,
+so the tag retroactively covers all interactions from the beginning of the session.

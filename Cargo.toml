@@ -1,0 +1,12 @@
+[package]
+name = "claude-tag"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "claude-tag"
+path = "src/main.rs"
+
+[dependencies]
+rusqlite = { version = "0.43.0", features = ["bundled"] }
