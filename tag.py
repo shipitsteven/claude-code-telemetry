@@ -46,6 +46,20 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
+def jsonl_start(session_id: str) -> str | None:
+    """First timestamp in the session transcript, for sessions not ingested yet."""
+    for path in (Path.home() / ".claude" / "projects").glob(f"*/{session_id}.jsonl"):
+        with open(path, errors="ignore") as f:
+            for line in f:
+                try:
+                    ts = json.loads(line).get("timestamp")
+                except ValueError:
+                    continue
+                if ts:
+                    return ts
+    return None
+
+
 def set_tag(conn: sqlite3.Connection, session_id: str, tag: str, label: str | None = None, backfill: bool = False):
     """Set or switch the active tag for a session.
 
@@ -66,11 +80,12 @@ def set_tag(conn: sqlite3.Connection, session_id: str, tag: str, label: str | No
         "SELECT started_at FROM sessions WHERE session_id = ?", (session_id,)
     ).fetchone()
     if not existing:
+        stub_start = (jsonl_start(session_id) if backfill else None) or now
         conn.execute(
             "INSERT INTO sessions (session_id, started_at) VALUES (?, ?)",
-            (session_id, now)
+            (session_id, stub_start)
         )
-        tag_start = now
+        tag_start = stub_start
     elif backfill:
         # Use session start time, or earliest message if session not fully ingested yet
         session_start = existing[0]
