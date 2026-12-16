@@ -1,12 +1,14 @@
 mod pyfmt;
 mod pyjson;
+mod pyout;
 
 use pyfmt::{json_value, py_float, py_repr, py_str, text, truthy};
+use pyout::Out;
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -48,18 +50,6 @@ impl<E: std::fmt::Display> From<E> for Fail {
 }
 
 pub type R<T> = Result<T, Fail>;
-
-// Python block-buffers a piped stdout; a failed write there ends in exit 120 at shutdown.
-struct Out(BufWriter<io::Stdout>);
-
-impl Out {
-    fn line(&mut self, s: &str) -> R<()> {
-        self.0
-            .write_all(s.as_bytes())
-            .and_then(|()| self.0.write_all(b"\n"))
-            .map_err(|_| Fail::Stdout)
-    }
-}
 
 fn home() -> PathBuf {
     match std::env::var_os("HOME") {
@@ -662,9 +652,9 @@ fn run(argv: &[OsString], out: &mut Out) -> R<()> {
 
 fn main() -> ExitCode {
     let argv: Vec<OsString> = std::env::args_os().collect();
-    let mut out = Out(BufWriter::with_capacity(8192, io::stdout()));
+    let mut out = Out::new();
     let result = run(&argv, &mut out);
-    let flushed = out.0.flush().is_ok();
+    let flushed = out.finish().is_ok();
     let code = match result {
         Ok(()) => 0,
         Err(Fail::Exit(c)) => c,
