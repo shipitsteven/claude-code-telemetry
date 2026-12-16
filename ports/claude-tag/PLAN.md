@@ -68,6 +68,7 @@ Pattern matchers (not callers): `~/.claude/skills/mine/scripts/session_mine.py:2
 - `schema.sql` embedded with `include_str!` (same file `init_db` reads). `__doc__` text in `src/usage.txt`, extracted byte for byte with `ast`.
 - JSON line reader: a small strict parser that accepts what `json.loads` accepts (`NaN`, `Infinity`, `-Infinity`, lone surrogate escapes; integers over 4300 digits rejected as `ValueError`), so `jsonl_start` skips the same lines. Non-object lines, 9998+ levels, a lone-surrogate timestamp (Python fails at the INSERT) and a truthy non-string timestamp end the run with exit 1.
 - Values read as `rusqlite::types::Value` where Python would print any type (`started_at`, `ended_at`, the untagged hours).
+- Argument decoding: each subcommand decodes only the arguments it reads, at the point where Python first binds or prints them. A non-UTF-8 argument fails there with exit 1, after the same output; an unused one is ignored. A non-UTF-8 `auto-tag` value prints the usage lines, as `float()` raises `ValueError`.
 - stdout goes through the same two layers as Python (`src/pyout.rs`); a write error ends the run with exit 120. On every error path the buffered lines are flushed first, and the connection is dropped (not `process::exit`), so SQLite removes `-wal` and `-shm` as Python's close does.
 
 ## Intended differences (Python behavior, port behavior)
@@ -76,7 +77,7 @@ Pattern matchers (not callers): `~/.claude/skills/mine/scripts/session_mine.py:2
 3. A truthy number or `true` as the top-level `timestamp` in a transcript: Python stores it (as text, by column affinity) and prints it; the port exits 1. A list or dict fails in both. Claude Code writes ISO strings.
 4. No arguments: Python opens the database at import (a corrupt file fails the import: exit 1, no output; a lock held in exclusive locking mode delays the usage text by 5 s); the port prints usage at once, exit 1.
 5. `auto-tag` with Unicode decimal digits in `min_conf` (for example Arabic-Indic): Python parses them; the port prints usage, exit 1.
-6. Non-UTF-8 argv bytes: the port exits 1 after `init_db` with no stdout. Python can print a warning line first, then fails, exit 1.
+6. `set` lowercases the tag with Rust's Unicode tables, which are newer than Python 3.12's Unicode 15.0. 54 code points, all unassigned in Unicode 15.0, get a lowercase mapping in the port and stay unchanged in Python: U+A7CB, U+A7CC, U+A7CE, U+A7D2, U+A7D4, U+A7DA, U+A7DC (Latin Extended-D), U+10D50 to U+10D65 (22 Garay capitals) and U+16EA0 to U+16EB8 (25 capitals). Every other code point lowercases the same (sweep of 1112063 code points, `lower_sweep.txt` in the evidence folder).
 7. BLOB values in printed columns: Python `history` prints the bytes repr (`b'...'`); the port exits 1. Nothing writes BLOBs to these tables.
 8. `schema.sql` is embedded at build time; a schema edit needs a rebuild. Python reads it per run.
 9. Encoding: the port always writes UTF-8 and reads transcripts as UTF-8. Python follows `PYTHONIOENCODING` and the locale (UTF-8 here).
@@ -84,7 +85,7 @@ Pattern matchers (not callers): `~/.claude/skills/mine/scripts/session_mine.py:2
 
 ## Cutover (orchestrator-owned, after review)
 1. `install -m 755 target/release/claude-tag ~/bin/claude-tag` (no `.prev`: the command is new).
-2. `tag.py` becomes a shim: `__main__` execs `~/bin/claude-tag` with the same argv; `list_all(conn)`, `suggest_tags(conn)`, `auto_tag(conn, min_confidence=0.0)` run the binary. They ignore `conn`, so `telemetry.py --db <other>` reads `~/.claude/telemetry.db` for those 3 subcommands (dormant path; named for Steve).
+2. `tag.py` becomes a shim: `__main__` execs `~/bin/claude-tag` with the same argv; `list_all(conn)`, `suggest_tags(conn)`, `auto_tag(conn, min_confidence=0.0)` run the binary and exit with its non-zero code. They ignore `conn`, so `telemetry.py --db <other>` reads `~/.claude/telemetry.db` for those 3 subcommands (dormant path; named for Steve).
 3. Caller edits (orchestrator commits in `~/.claude`): `/tag` command and the wrap-up skill (both profiles) switch to `claude-tag`; the `commands/tag.md` template switches in this repo.
 4. Merge `port/tag-reminder` in harness-hooks, rebuild and install `~/bin/harness-hooks`. The branch starts at `origin/master` (local `master` is 3 commits behind it), so review it with `git diff origin/master...port/tag-reminder`.
 5. Not owned here: `~/.claude/skills/mine/scripts/session_mine.py:244` counts `python3 ... tag.py` commands; it stops counting tag commands once callers run `claude-tag`.

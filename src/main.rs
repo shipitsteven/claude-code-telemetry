@@ -574,23 +574,22 @@ fn auto_tag(conn: &Connection, out: &mut Out, min_confidence: f64) -> R<()> {
     ))
 }
 
+// Python binds a non-UTF-8 argument (surrogate-escaped) only where it is used, and fails there.
+fn utf8(a: &OsString) -> R<&str> {
+    a.to_str()
+        .ok_or_else(|| Fail::Err("argument is not valid UTF-8".into()))
+}
+
 fn run(argv: &[OsString], out: &mut Out) -> R<()> {
     if argv.len() < 2 {
         out.line(USAGE)?;
         return Err(Fail::Exit(1));
     }
     let conn = init_db()?;
-    let argv: Vec<&str> = argv
-        .iter()
-        .map(|a| {
-            a.to_str()
-                .ok_or_else(|| Fail::Err("argument is not valid UTF-8".into()))
-        })
-        .collect::<R<_>>()?;
-    match argv[1] {
+    match utf8(&argv[1])? {
         "set" => {
             let mut args = &argv[2..];
-            let backfill = args.first() == Some(&"--backfill");
+            let backfill = args.first().is_some_and(|a| a == "--backfill");
             if backfill {
                 args = &args[1..];
             }
@@ -599,8 +598,7 @@ fn run(argv: &[OsString], out: &mut Out) -> R<()> {
                 out.line(&format!("Valid tags: {}", VALID_TAGS.join(", ")))?;
                 return Err(Fail::Exit(1));
             }
-            let tag = args[1].to_lowercase();
-            let label = (args.len() > 2).then(|| args[2..].join(" "));
+            let tag = utf8(&args[1])?.to_lowercase();
             if !VALID_TAGS.contains(&tag.as_str()) {
                 out.line(&format!(
                     "Warning: '{tag}' is not a standard tag. Standard tags: {}",
@@ -608,7 +606,12 @@ fn run(argv: &[OsString], out: &mut Out) -> R<()> {
                 ))?;
                 out.line("Proceeding anyway (custom tags are allowed).")?;
             }
-            set_tag(&conn, out, args[0], &tag, label.as_deref(), backfill)?;
+            let session_id = utf8(&args[0])?;
+            let label = match &args[2..] {
+                [] => None,
+                rest => Some(rest.iter().map(utf8).collect::<R<Vec<_>>>()?.join(" ")),
+            };
+            set_tag(&conn, out, session_id, &tag, label.as_deref(), backfill)?;
             if backfill {
                 out.line("(backfilled to session start)")?;
             }
@@ -618,21 +621,21 @@ fn run(argv: &[OsString], out: &mut Out) -> R<()> {
                 out.line("Usage: python tag.py get <session_id>")?;
                 return Err(Fail::Exit(1));
             }
-            get_tag_json(&conn, out, argv[2])?;
+            get_tag_json(&conn, out, utf8(&argv[2])?)?;
         }
         "history" => {
             if argv.len() < 3 {
                 out.line("Usage: python tag.py history <session_id>")?;
                 return Err(Fail::Exit(1));
             }
-            show_history(&conn, out, argv[2])?;
+            show_history(&conn, out, utf8(&argv[2])?)?;
         }
         "list" => list_all(&conn, out)?,
         "suggest" => suggest_tags(&conn, out)?,
         "auto-tag" => {
             let mut min_conf = 0.0;
             if argv.len() > 2 {
-                let Some(v) = py_float(argv[2]) else {
+                let Some(v) = argv[2].to_str().and_then(py_float) else {
                     out.line("Usage: python tag.py auto-tag [min_confidence]")?;
                     out.line("  min_confidence: 0.0-1.0, default 0.0 (apply all)")?;
                     return Err(Fail::Exit(1));
