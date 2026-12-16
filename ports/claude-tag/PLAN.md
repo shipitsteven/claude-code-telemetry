@@ -42,7 +42,7 @@ Order: with 1 or more args, `init_db` runs BEFORE any argument check, so every s
 
 ## Exit codes and streams
 - Success 0. Usage errors 1. Any exception: traceback on stderr, exit 1.
-- stdout is block-buffered when piped; on a closed pipe Python exits 120 (flush fails at shutdown) or 1 (write fails mid-run). Measured in parity, not assumed.
+- stdout layers (measured on 3.12.13 with a closed pipe): TextIOWrapper keeps pending bytes until they reach 8192 (or a newline on a TTY), then hands them to a BufferedWriter of `st_blksize` bytes (16384 for a pipe, 4096 for a file). The first `write(2)` happens when that buffer cannot take the next chunk. A failed write raises `BrokenPipeError` mid-run (the run stops there; `auto-tag` keeps the tags committed so far), and the failed flush at shutdown makes the exit code 120.
 
 ## Subprocesses, network, time zone
 None. No network. All timestamps UTC.
@@ -64,11 +64,11 @@ Python importers:
 Pattern matchers (not callers): `~/.claude/skills/mine/scripts/session_mine.py:244` counts `python3 ... tag.py` commands in session logs.
 
 ## Port design
-- One binary `claude-tag` in this repo (`Cargo.toml` at the repo root, `src/main.rs`, `src/pyfmt.rs`, `src/pyjson.rs`). rusqlite 0.43 `bundled` (SQLite 3.54.1; Python links 3.53.1). No other crate.
+- One binary `claude-tag` in this repo (`Cargo.toml` at the repo root, `src/main.rs`, `src/pyfmt.rs`, `src/pyjson.rs`, `src/pyout.rs`). rusqlite 0.43 `bundled` (SQLite 3.54.1; Python links 3.53.1). No other crate.
 - `schema.sql` embedded with `include_str!` (same file `init_db` reads). `__doc__` text in `src/usage.txt`, extracted byte for byte with `ast`.
 - JSON line reader: a small strict parser that accepts what `json.loads` accepts (`NaN`, `Infinity`, `-Infinity`, lone surrogate escapes; integers over 4300 digits rejected as `ValueError`), so `jsonl_start` skips the same lines. Non-object lines, 9998+ levels, a lone-surrogate timestamp (Python fails at the INSERT) and a truthy non-string timestamp end the run with exit 1.
 - Values read as `rusqlite::types::Value` where Python would print any type (`started_at`, `ended_at`, the untagged hours).
-- stdout goes through an 8 KB buffer; a write error ends the run with exit 120, as Python's shutdown flush does. On every error path the buffered lines are flushed first, and the connection is dropped (not `process::exit`), so SQLite removes `-wal` and `-shm` as Python's close does.
+- stdout goes through the same two layers as Python (`src/pyout.rs`); a write error ends the run with exit 120. On every error path the buffered lines are flushed first, and the connection is dropped (not `process::exit`), so SQLite removes `-wal` and `-shm` as Python's close does.
 
 ## Intended differences (Python behavior, port behavior)
 1. Exception text: Python prints a traceback; the port prints one `claude-tag: <error>` line. Exit 1 in both.
