@@ -26,11 +26,15 @@ echo ""
 
 mkdir -p "$COMMANDS_DIR" "$HOOKS_DIR"
 
-# ── 2. Install /tag slash command ───────────────────────────────────
+# ── 2. Install claude-tag and the /tag slash command ────────────────
+
+cargo build --release --manifest-path "$SCRIPT_DIR/Cargo.toml"
+mkdir -p "$HOME/bin"
+install -m 755 "$SCRIPT_DIR/target/release/claude-tag" "$HOME/bin/claude-tag"
+echo "[ok] claude-tag installed -> $HOME/bin/claude-tag"
 
 TAG_CMD_DEST="$COMMANDS_DIR/tag.md"
-# Generate from template, replacing placeholder with actual path
-sed "s|__TELEMETRY_DIR__|$SCRIPT_DIR|g" "$SCRIPT_DIR/commands/tag.md" > "$TAG_CMD_DEST"
+cp "$SCRIPT_DIR/commands/tag.md" "$TAG_CMD_DEST"
 echo "[ok] /tag command installed -> $TAG_CMD_DEST"
 
 # ── 3. Install SessionStart hook ───────────────────────────────────

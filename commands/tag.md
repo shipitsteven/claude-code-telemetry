@@ -7,7 +7,7 @@ The user wants to tag this session for telemetry tracking.
 Run this command to set the tag:
 
 ```bash
-python3 __TELEMETRY_DIR__/tag.py set "${CLAUDE_SESSION_ID}" $ARGUMENTS
+~/bin/claude-tag set "${CLAUDE_SESSION_ID}" $ARGUMENTS
 ```
 
 After running, confirm the tag was set. If no arguments were provided, show the available categories:
